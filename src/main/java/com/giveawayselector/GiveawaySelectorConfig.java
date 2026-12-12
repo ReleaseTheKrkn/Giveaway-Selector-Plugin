@@ -186,6 +186,20 @@ public interface GiveawaySelectorConfig extends Config
 		return SpinLength.NORMAL;
 	}
 
+	@Range(min = 0, max = 10)
+	@ConfigItem(
+		keyName = "rollsPerWinner",
+		name = "Rolls per winner",
+		description = "How many times a winner can press \"Let it ride!\" to roll again before they must take"
+			+ " the prize. Each roll skips prizes already rolled that turn. 0 hides the button.",
+		position = 4,
+		section = prizePoolSection
+	)
+	default int rollsPerWinner()
+	{
+		return 3;
+	}
+
 	@ConfigItem(
 		keyName = "showSpinnerOverlay",
 		name = "Show item overlay",

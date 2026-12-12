@@ -89,7 +89,8 @@ public class GiveawaySelectorPlugin extends Plugin
 
 	private GiveawaySelectorPanel panel;
 	private GiveawayHistory history;
-	private boolean winnerAccepted;
+	/** The current winner's turn, or null when there isn't one. */
+	private GiveawayTurn turn;
 	private NavigationButton navButton;
 	private Timer spinTimer;
 	private Timer idleTimer;
@@ -113,6 +114,22 @@ public class GiveawaySelectorPlugin extends Plugin
 	@Getter
 	private volatile GiveawayPrize selectedPrize;
 
+	/** "Let it ride!" rolls left in the current turn, for the overlay. */
+	@Getter
+	private volatile int turnRollsLeft;
+
+	/** "Let it ride!" rolls the current turn allows, for the overlay; 0 when the feature is off. */
+	@Getter
+	private volatile int turnExtraRolls;
+
+	/** Whether "Let it ride!" can be pressed right now, for the overlay. */
+	@Getter
+	private volatile boolean turnCanRide;
+
+	/** Whether the current turn's prize has been accepted, for the overlay. */
+	@Getter
+	private volatile boolean turnAccepted;
+
 	@Provides
 	GiveawaySelectorConfig provideConfig(ConfigManager configManager)
 	{
@@ -125,6 +142,7 @@ public class GiveawaySelectorPlugin extends Plugin
 		history = injector.getInstance(GiveawayHistory.class);
 		panel = injector.getInstance(GiveawaySelectorPanel.class);
 		panel.init(this, history, isRulesNoticeAccepted());
+		updateRolls();
 		history.load(panel::refreshHistory);
 
 		addNavigationButtonWhenIconLoads();
@@ -150,6 +168,7 @@ public class GiveawaySelectorPlugin extends Plugin
 		currentPrize = null;
 		selectedPrize = null;
 		prizePool = Collections.emptyList();
+		turn = null;
 		history = null;
 		panel = null;
 		log.debug("Giveaway Selector stopped");
@@ -166,6 +185,17 @@ public class GiveawaySelectorPlugin extends Plugin
 		if ("customSounds".equals(event.getKey()))
 		{
 			reloadSounds();
+		}
+		else if ("rollsPerWinner".equals(event.getKey()))
+		{
+			SwingUtilities.invokeLater(() ->
+			{
+				// A turn in progress keeps the limit it started with
+				if (panel != null && turn == null)
+				{
+					updateRolls();
+				}
+			});
 		}
 		else if ("showHighAlch".equals(event.getKey()))
 		{
@@ -191,25 +221,33 @@ public class GiveawaySelectorPlugin extends Plugin
 	}
 
 	/**
-	 * Records the current winner in the history. Redrawn winners are never recorded because a
-	 * winner can only be accepted once, and only while it is the current result.
+	 * Records the current winner in the history. Prizes passed on with "Let it ride!" are never
+	 * recorded because a turn can only be accepted once, and only for its current result.
 	 */
 	void acceptWinner(String typedName)
 	{
-		if (spinState != SpinState.FINISHED || selectedPrize == null || winnerAccepted)
+		if (spinState != SpinState.FINISHED || selectedPrize == null || turn == null || turn.isAccepted())
 		{
 			return;
 		}
 
-		winnerAccepted = true;
+		turn.markAccepted();
 		final GiveawayPrize prize = selectedPrize;
 		final String itemName = GiveawayHistory.cleanItemName(prize.getName());
 		final GiveawayWin win = new GiveawayWin(System.currentTimeMillis(), prize.getItemId(),
 			itemName != null ? itemName : "Unknown item",
-			prize.getQuantity(), prize.getGeValue(), prize.getHaValue(), GiveawayHistory.sanitizeName(typedName));
+			prize.getQuantity(), prize.getGeValue(), prize.getHaValue(), GiveawayHistory.sanitizeName(typedName),
+			turn.getRollsUsed());
 		history.add(win);
 		panel.showAccepted(win);
 		panel.refreshHistory();
+		updateRolls();
+	}
+
+	/** True while a winner has rolled but not accepted, so starting over would discard their turn. */
+	boolean isTurnUnresolved()
+	{
+		return turn != null && !turn.isAccepted() && spinState == SpinState.FINISHED;
 	}
 
 	/** Clears the list in the panel; winners.csv and the all-time totals are kept. */
@@ -258,25 +296,40 @@ public class GiveawaySelectorPlugin extends Plugin
 		clientThread.invoke(() ->
 		{
 			final List<GiveawayPrize> prizes = collectBankPrizes();
-			SwingUtilities.invokeLater(() -> beginSpin(prizes));
+			SwingUtilities.invokeLater(() -> beginTurn(prizes));
 		});
 	}
 
-	void redraw()
+	/** Uses one of the winner's extra rolls to roll again, skipping prizes already rolled this turn. */
+	void letItRide()
 	{
-		if (!isRulesNoticeAccepted())
+		if (!isRulesNoticeAccepted() || turn == null || spinState != SpinState.FINISHED || !turn.canLetItRide())
 		{
 			return;
 		}
 
 		stopIdleTimer();
-		if (prizePool.isEmpty())
-		{
-			startRoll();
-			return;
-		}
+		turn.useExtraRoll();
+		beginSpin(turn.remainingItems());
+	}
 
-		beginSpin(prizePool);
+	private void beginTurn(List<GiveawayPrize> prizes)
+	{
+		turn = prizes.isEmpty() ? null : new GiveawayTurn(prizes, config.rollsPerWinner());
+		beginSpin(prizes);
+	}
+
+	/** Shows the current turn's rolls in the panel and overlay. */
+	private void updateRolls()
+	{
+		turnExtraRolls = turn != null ? turn.getExtraRolls() : config.rollsPerWinner();
+		turnRollsLeft = turn != null ? turn.getRollsLeft() : turnExtraRolls;
+		final boolean canRide = turn != null && spinState == SpinState.FINISHED && turn.canLetItRide();
+		turnCanRide = canRide;
+		turnAccepted = turn != null && turn.isAccepted();
+		final boolean turnOpen = turn != null && !turn.isAccepted();
+		final boolean outOfPrizes = turn != null && turn.getRollsLeft() > 0 && turn.remainingItems().isEmpty();
+		panel.showRolls(turnRollsLeft, turnExtraRolls, canRide, turnOpen, outOfPrizes);
 	}
 
 	void clear()
@@ -286,10 +339,11 @@ public class GiveawaySelectorPlugin extends Plugin
 		soundPlayer.stopAll();
 		spinState = SpinState.IDLE;
 		overlayVisible = false;
-		winnerAccepted = false;
+		turn = null;
 		currentPrize = null;
 		selectedPrize = null;
 		panel.showIdle(lastPoolSize);
+		updateRolls();
 	}
 
 	private List<GiveawayPrize> collectBankPrizes()
@@ -399,7 +453,6 @@ public class GiveawaySelectorPlugin extends Plugin
 		prizePool = prizes;
 		lastPoolSize = prizes.size();
 
-		winnerAccepted = false;
 		if (prizes.isEmpty())
 		{
 			spinState = SpinState.IDLE;
@@ -407,6 +460,7 @@ public class GiveawaySelectorPlugin extends Plugin
 			currentPrize = null;
 			selectedPrize = null;
 			panel.showNoItems();
+			updateRolls();
 			return;
 		}
 
@@ -421,6 +475,7 @@ public class GiveawaySelectorPlugin extends Plugin
 
 		panel.showSpinning(prizes.size());
 		panel.showCurrent(currentPrize, prizes.size());
+		updateRolls();
 		spinTimer = new Timer(spinPlan.delayAfter(0), event -> advanceSpin());
 		spinTimer.setRepeats(true);
 		spinTimer.start();
@@ -439,7 +494,12 @@ public class GiveawaySelectorPlugin extends Plugin
 			stopSpinTimer();
 			spinState = SpinState.FINISHED;
 			currentPrize = selectedPrize;
+			if (turn != null)
+			{
+				turn.recordRolled(selectedPrize);
+			}
 			panel.showWinner(selectedPrize, prizePool.size());
+			updateRolls();
 			soundPlayer.play(chooseResultSound(selectedPrize), config.soundVolume());
 			startIdleTimer();
 			return;

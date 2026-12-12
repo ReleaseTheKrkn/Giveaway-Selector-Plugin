@@ -165,7 +165,7 @@ class GiveawaySelectorOverlay extends Overlay
 		final boolean winner = plugin.getSpinState() == GiveawaySelectorPlugin.SpinState.FINISHED;
 		graphics.setFont(graphics.getFont().deriveFont(Font.BOLD, compact ? 14f : 16f));
 		graphics.setColor(winner ? new Color(99, 255, 133) : new Color(255, 214, 91));
-		drawClippedString(graphics, winner ? "Prize selected" : "Selecting prize", x, y, maxWidth);
+		drawClippedString(graphics, winner ? resultTitle() : "Selecting prize", x, y, maxWidth);
 
 		graphics.setFont(graphics.getFont().deriveFont(Font.BOLD, compact ? 13f : 14f));
 		graphics.setColor(Color.WHITE);
@@ -176,6 +176,24 @@ class GiveawaySelectorOverlay extends Overlay
 		final String value = "GE: " + NUMBER_FORMAT.format(prize.getGeValue()) + " gp"
 			+ (config.showHighAlch() ? " | HA: " + NUMBER_FORMAT.format(prize.getHaValue()) + " gp" : "");
 		drawClippedString(graphics, value, x, y + 42, maxWidth);
+	}
+
+	private String resultTitle()
+	{
+		if (plugin.isTurnAccepted())
+		{
+			return "Prize accepted";
+		}
+		if (plugin.getTurnExtraRolls() <= 0)
+		{
+			return "Prize selected";
+		}
+		if (!plugin.isTurnCanRide())
+		{
+			return "Final prize!";
+		}
+		final int left = plugin.getTurnRollsLeft();
+		return "Prize selected - " + left + (left == 1 ? " roll left" : " rolls left");
 	}
 
 	private static void drawClippedString(Graphics2D graphics, String text, int x, int y, int maxWidth)

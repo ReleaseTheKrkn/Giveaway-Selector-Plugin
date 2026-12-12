@@ -23,4 +23,6 @@ class GiveawayWin
 	private long haValue;
 	/** Winner's name as typed by the user, or null if left blank. */
 	private String winner;
+	/** Total rolls in the winner's turn, counting the first; 0 if unknown (older records). */
+	private int rollsUsed;
 }

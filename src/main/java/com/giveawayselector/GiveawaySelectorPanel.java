@@ -53,6 +53,9 @@ class GiveawaySelectorPanel extends PluginPanel
 	private final JButton startButton = new JButton("Roll it");
 	private final JButton redrawButton = new JButton("Let it ride!");
 	private final JButton clearButton = new JButton("Clear");
+	private final JLabel rollsLabel = new JLabel(" ");
+	/** The "Let it ride!" button and its rolls line, hidden when rolls per winner is 0. */
+	private final JPanel rideGroup = new JPanel();
 	private final JLabel historySummaryLabel = new JLabel("Loading...");
 	private final JPanel historyList = new JPanel();
 	private final JButton openFolderButton = new JButton("Open folder");
@@ -233,18 +236,58 @@ class GiveawaySelectorPanel extends PluginPanel
 		controls.setLayout(new BoxLayout(controls, BoxLayout.Y_AXIS));
 		controls.setBackground(ColorScheme.DARK_GRAY_COLOR);
 
-		startButton.addActionListener(event -> plugin.startRoll());
-		redrawButton.setToolTipText("Draw a new winner from the same items, e.g. if the winner can't claim."
-			+ " Never in exchange for tips or payment.");
-		redrawButton.addActionListener(event -> plugin.redraw());
+		startButton.addActionListener(event -> startNewTurn());
+		redrawButton.setToolTipText("Use one of this winner's rolls to roll again. Prizes already rolled"
+			+ " this turn are skipped. Never in exchange for tips or payment.");
+		redrawButton.addActionListener(event -> plugin.letItRide());
 		clearButton.addActionListener(event -> plugin.clear());
+		rollsLabel.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		rollsLabel.setHorizontalAlignment(SwingConstants.CENTER);
+
+		rideGroup.setLayout(new BoxLayout(rideGroup, BoxLayout.Y_AXIS));
+		rideGroup.setBackground(ColorScheme.DARK_GRAY_COLOR);
+		rideGroup.add(Box.createVerticalStrut(6));
+		addRow(rideGroup, redrawButton);
+		rideGroup.add(Box.createVerticalStrut(2));
+		addRow(rideGroup, rollsLabel);
 
 		addRow(controls, startButton);
-		controls.add(Box.createVerticalStrut(6));
-		addRow(controls, redrawButton);
+		addRow(controls, rideGroup);
 		controls.add(Box.createVerticalStrut(6));
 		addRow(controls, clearButton);
 		return controls;
+	}
+
+	private void startNewTurn()
+	{
+		if (plugin.isTurnUnresolved())
+		{
+			final int choice = JOptionPane.showConfirmDialog(this,
+				"This winner hasn't accepted a prize yet. Discard this winner's turn and roll for a new winner?",
+				"Discard this winner's turn?", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+			if (choice != JOptionPane.YES_OPTION)
+			{
+				return;
+			}
+		}
+		plugin.startRoll();
+	}
+
+	/**
+	 * Shows the current turn's rolls.
+	 *
+	 * @param rollsLeft   "Let it ride!" rolls the winner has left
+	 * @param extraRolls  "Let it ride!" rolls per winner; 0 hides the button
+	 * @param canRide     whether "Let it ride!" can be pressed right now
+	 * @param turnOpen    whether a winner's turn is in progress (rolled, not accepted)
+	 * @param outOfPrizes whether every eligible item has already been rolled this turn
+	 */
+	void showRolls(int rollsLeft, int extraRolls, boolean canRide, boolean turnOpen, boolean outOfPrizes)
+	{
+		rideGroup.setVisible(extraRolls > 0);
+		redrawButton.setEnabled(canRide);
+		redrawButton.setText(turnOpen && rollsLeft == 0 ? "No rolls left" : "Let it ride!");
+		rollsLabel.setText("Rolls left: " + rollsLeft + " of " + extraRolls + (outOfPrizes ? " (no other prizes)" : ""));
 	}
 
 	private JPanel buildHistoryPanel()
@@ -404,7 +447,8 @@ class GiveawaySelectorPanel extends PluginPanel
 		row.add(text, BorderLayout.CENTER);
 		row.setToolTipText(win.getItemName() + " x" + NUMBER_FORMAT.format(win.getQuantity()) + ", "
 			+ NUMBER_FORMAT.format(win.getGeValue()) + " gp (GE)"
-			+ (config.showHighAlch() ? ", " + NUMBER_FORMAT.format(win.getHaValue()) + " gp (HA)" : ""));
+			+ (config.showHighAlch() ? ", " + NUMBER_FORMAT.format(win.getHaValue()) + " gp (HA)" : "")
+			+ (win.getRollsUsed() > 0 ? ", rolls used: " + win.getRollsUsed() : ""));
 		return row;
 	}
 
@@ -417,7 +461,6 @@ class GiveawaySelectorPanel extends PluginPanel
 		prizeValueLabel.setText(" ");
 		iconLabel.setIcon(null);
 		startButton.setEnabled(true);
-		redrawButton.setEnabled(poolSize > 0);
 		setAcceptEnabled(false);
 		acceptStatusLabel.setText(" ");
 	}
@@ -431,7 +474,6 @@ class GiveawaySelectorPanel extends PluginPanel
 		prizeValueLabel.setText(" ");
 		iconLabel.setIcon(null);
 		startButton.setEnabled(true);
-		redrawButton.setEnabled(false);
 		setAcceptEnabled(false);
 		acceptStatusLabel.setText(" ");
 	}
@@ -441,7 +483,6 @@ class GiveawaySelectorPanel extends PluginPanel
 		statusLabel.setText("Selecting");
 		poolLabel.setText(poolSize + " eligible prizes");
 		startButton.setEnabled(false);
-		redrawButton.setEnabled(false);
 		setAcceptEnabled(false);
 		acceptStatusLabel.setText(" ");
 	}
@@ -459,7 +500,6 @@ class GiveawaySelectorPanel extends PluginPanel
 		poolLabel.setText(poolSize + " eligible prizes");
 		setPrize(prize);
 		startButton.setEnabled(true);
-		redrawButton.setEnabled(true);
 		setAcceptEnabled(true);
 		acceptStatusLabel.setText(" ");
 	}

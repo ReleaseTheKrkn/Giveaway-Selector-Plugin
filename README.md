@@ -51,7 +51,7 @@ over the network.
 
 - `winners.json`: the history the plugin reads back.
 - `winners.csv`: the permanent log. One row per accepted winner (date, time, item,
-  quantity, GE value, HA value, winner). Opens in Excel or Google Sheets for easier management.
+  quantity, GE value, HA value, winner, rolls used). Opens in Excel or Google Sheets for easier management.
   Clearing the list in Runelite doesn't affect this; only the "Delete all winner records" button does.
 - `sounds/`: custom sound files (see `sounds/README.txt` in that folder).
 

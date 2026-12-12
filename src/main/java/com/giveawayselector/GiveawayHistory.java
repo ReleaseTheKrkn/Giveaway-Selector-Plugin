@@ -3,6 +3,7 @@ package com.giveawayselector;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -16,6 +17,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ScheduledExecutorService;
@@ -50,7 +52,10 @@ class GiveawayHistory
 	private static final DateTimeFormatter LOG_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 	private static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
 	/** The byte order mark makes Excel read the file as UTF-8; Google Sheets ignores it. */
-	private static final String LOG_HEADER = "\uFEFFDate,Time,Item,Quantity,GE value,HA value,Winner\r\n";
+	private static final String LOG_HEADER = "\uFEFFDate,Time,Item,Quantity,GE value,HA value,Winner,Rolls used\r\n";
+	/** Header written before the "Rolls used" column existed; such files get the new header once. */
+	private static final String OLD_LOG_HEADER = "\uFEFFDate,Time,Item,Quantity,GE value,HA value,Winner\r\n";
+	private static final DateTimeFormatter BACKUP_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 	/** Keeps file access from different plugin sessions in order. */
 	private static final Object FILE_LOCK = new Object();
 
@@ -231,8 +236,18 @@ class GiveawayHistory
 			Integer.toString(win.getQuantity()),
 			Long.toString(win.getGeValue()),
 			Long.toString(win.getHaValue()),
-			csvText(win.getWinner() != null ? win.getWinner() : ""))
+			csvText(win.getWinner() != null ? win.getWinner() : ""),
+			win.getRollsUsed() > 0 ? Integer.toString(win.getRollsUsed()) : "")
 			+ "\r\n";
+	}
+
+	/**
+	 * Returns the log with its old header swapped for the current one, or null if it doesn't start
+	 * with the old header. Older rows keep their values and just leave the new last column empty.
+	 */
+	static String upgradeLogHeader(String content)
+	{
+		return content.startsWith(OLD_LOG_HEADER) ? LOG_HEADER + content.substring(OLD_LOG_HEADER.length()) : null;
 	}
 
 	/**
@@ -272,6 +287,7 @@ class GiveawayHistory
 			try
 			{
 				Files.createDirectories(DIRECTORY);
+				upgradeLogFileHeader();
 				final String text = (Files.exists(LOG_FILE, LinkOption.NOFOLLOW_LINKS) ? "" : LOG_HEADER) + formatLogLine(win);
 				// NOFOLLOW_LINKS: never append to some other file that winners.csv was linked to
 				Files.write(LOG_FILE, text.getBytes(StandardCharsets.UTF_8),
@@ -282,6 +298,42 @@ class GiveawayHistory
 				log.warn("Unable to add winner to the giveaway winners log", ex);
 			}
 		}
+	}
+
+	/** One-time upgrade of a log written before the "Rolls used" column, keeping a backup first. */
+	private static void upgradeLogFileHeader() throws IOException
+	{
+		if (!Files.isRegularFile(LOG_FILE, LinkOption.NOFOLLOW_LINKS))
+		{
+			return;
+		}
+
+		final byte[] oldHeader = OLD_LOG_HEADER.getBytes(StandardCharsets.UTF_8);
+		final byte[] start = new byte[oldHeader.length];
+		int read = 0;
+		try (InputStream in = Files.newInputStream(LOG_FILE, LinkOption.NOFOLLOW_LINKS))
+		{
+			int n;
+			while (read < start.length && (n = in.read(start, read, start.length - read)) > 0)
+			{
+				read += n;
+			}
+		}
+		if (read < start.length || !Arrays.equals(start, oldHeader))
+		{
+			return;
+		}
+
+		final String upgraded = upgradeLogHeader(new String(Files.readAllBytes(LOG_FILE), StandardCharsets.UTF_8));
+		if (upgraded == null)
+		{
+			return;
+		}
+
+		final Path backup = DIRECTORY.resolve("winners-backup-" + BACKUP_STAMP.format(ZonedDateTime.now()) + ".csv");
+		Files.copy(LOG_FILE, backup, LinkOption.NOFOLLOW_LINKS);
+		writeAtomically(LOG_FILE, upgraded);
+		log.debug("Added the Rolls used column to the giveaway winners log; backup at {}", backup);
 	}
 
 	private HistoryFile read()
