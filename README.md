@@ -13,8 +13,7 @@ a highlight around the highlighted/winning item.
 - Optional tradeable-only and minimum GE value filters.
 - Positioning options for the overlay.
 - Bank item square highlight while selecting and after landing on a winner.
-- Ability to accept and archive winners to keep track of giveaway values for
-  archival purposes.
+- Ability to accept winners and store them to the `winners.csv` for archival purposes.
 - Customizable sounds for varying prize values
   (put your own WAV files in `.runelite/giveaway-selector/sounds/`
   and enable "Use custom sounds".)
