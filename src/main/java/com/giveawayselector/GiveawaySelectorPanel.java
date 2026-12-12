@@ -207,7 +207,7 @@ class GiveawaySelectorPanel extends PluginPanel
 
 		final JLabel nameLabel = new JLabel("Winner's name (optional)");
 		nameLabel.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-		winnerField.setToolTipText("Saved with the win. Letters, numbers, spaces, - and _ only, up to 12 characters.");
+		winnerField.setToolTipText("OSRS or Twitch name, saved with the win. Letters, numbers, spaces, - and _ only, up to 25 characters.");
 		winnerField.addActionListener(event -> acceptButton.doClick());
 		acceptButton.setToolTipText("Save this winner to the giveaway history");
 		acceptButton.addActionListener(event -> plugin.acceptWinner(winnerField.getText()));

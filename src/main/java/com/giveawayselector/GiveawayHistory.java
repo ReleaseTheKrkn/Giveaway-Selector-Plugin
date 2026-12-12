@@ -42,7 +42,8 @@ class GiveawayHistory
 	private static final Path JSON_FILE = DIRECTORY.resolve("winners.json");
 	static final Path LOG_FILE = DIRECTORY.resolve("winners.csv");
 	private static final int FILE_VERSION = 1;
-	private static final int MAX_NAME_LENGTH = 12;
+	/** Twitch usernames go up to 25 characters; OSRS names up to 12. */
+	private static final int MAX_NAME_LENGTH = 25;
 	private static final int MAX_ITEM_NAME_LENGTH = 100;
 	/** Far beyond any real history; refuse to load anything bigger into memory. */
 	private static final long MAX_JSON_BYTES = 20L * 1024 * 1024;
@@ -178,8 +179,9 @@ class GiveawayHistory
 	}
 
 	/**
-	 * Cleans a typed winner name: keeps the characters OSRS names allow (letters, digits, space, - and _),
-	 * trims to the 12 character name limit, and returns null if nothing is left.
+	 * Cleans a typed winner name, which may be an OSRS name or a Twitch username: keeps letters, digits,
+	 * space, - and _ (covering both), trims to the 25 character Twitch limit, and returns null if
+	 * nothing is left.
 	 */
 	static String sanitizeName(String raw)
 	{
@@ -188,8 +190,8 @@ class GiveawayHistory
 			return null;
 		}
 
-		// OSRS names start with a letter or digit; dropping leading - and _ also keeps the name from
-		// being read as a formula by spreadsheets
+		// OSRS and Twitch names start with a letter or digit; dropping leading - and _ also keeps the
+		// name from being read as a formula by spreadsheets
 		String name = raw.replaceAll("[^A-Za-z0-9 _-]", "").replaceAll(" +", " ").trim().replaceFirst("^[ _-]+", "");
 		if (name.length() > MAX_NAME_LENGTH)
 		{

@@ -24,7 +24,15 @@ public class GiveawayHistoryTest
 	@Test
 	public void sanitizeNameLimitsLength()
 	{
-		assertEquals("abcdefghijkl", GiveawayHistory.sanitizeName("abcdefghijklmnop"));
+		assertEquals("abcdefghijklmnopqrstuvwxy", GiveawayHistory.sanitizeName("abcdefghijklmnopqrstuvwxyz0123"));
+	}
+
+	@Test
+	public void sanitizeNameAcceptsTwitchUsernames()
+	{
+		assertEquals("cool_streamer_2026", GiveawayHistory.sanitizeName("cool_streamer_2026"));
+		assertEquals("a_twenty_five_char_name12", GiveawayHistory.sanitizeName("a_twenty_five_char_name12"));
+		assertEquals("streamer", GiveawayHistory.sanitizeName("@streamer"));
 	}
 
 	@Test
