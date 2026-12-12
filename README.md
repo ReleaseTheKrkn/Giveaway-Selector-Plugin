@@ -64,8 +64,8 @@ game audio is bundled with it:
 | Moment | Sound effect ID |
 |---|---|
 | Scrolling tick | 2581 |
-| Really bad prize | 90 |
-| Bad prize | 93 |
+| Really bad prize | 1031 (three times) |
+| Bad prize | 2268 |
 | Prize | 2115 |
 | Rare prize | 6765 |
 

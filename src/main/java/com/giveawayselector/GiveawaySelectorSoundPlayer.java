@@ -8,8 +8,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import javax.sound.sampled.AudioFormat;
@@ -35,23 +41,30 @@ class GiveawaySelectorSoundPlayer
 	{
 		// Ticks come every 70-95 ms. Restarting a single clip that often drops ticks (about 1 in 4 on
 		// Linux), so custom ticks rotate through several copies, each finished before it is used again.
-		SCROLLING("scrolling.wav", SoundEffectID.PICK, 4),
-		REALLY_BAD_PRIZE("really_bad_prize.wav", SoundEffectID.TRAPDOOR_CLOSE, 1),
-		BAD_PRIZE("bad_prize.wav", SoundEffectID.TREEDOOR_OPEN, 1),
-		PRIZE("prize.wav", SoundEffectID.COINS, 1),
-		RARE_PRIZE("rare_prize.wav", SoundEffectID.SOTN_MUSPAH_UNIQUE_LOOT_02, 1);
+		SCROLLING("scrolling.wav", SoundEffectID.PICK, 1, 4),
+		// The quiz "wrong answer" sound three times in quick succession
+		REALLY_BAD_PRIZE("really_bad_prize.wav", SoundEffectID._100_QUESTION_WRONG, 3, 1),
+		BAD_PRIZE("bad_prize.wav", SoundEffectID.INTERFACE_WRONG, 1, 1),
+		PRIZE("prize.wav", SoundEffectID.COINS, 1, 1),
+		RARE_PRIZE("rare_prize.wav", SoundEffectID.SOTN_MUSPAH_UNIQUE_LOOT_02, 1, 1);
 
 		private final String customFileName;
 		private final int gameSoundId;
+		/** How many times the game sound plays; custom sounds always play once. */
+		private final int gameSoundRepeats;
 		private final int copies;
 
-		Sound(String customFileName, int gameSoundId, int copies)
+		Sound(String customFileName, int gameSoundId, int gameSoundRepeats, int copies)
 		{
 			this.customFileName = customFileName;
 			this.gameSoundId = gameSoundId;
+			this.gameSoundRepeats = gameSoundRepeats;
 			this.copies = copies;
 		}
 	}
+
+	/** Gap between repeats of a game sound. */
+	private static final long REPEAT_GAP_MS = 150;
 
 	static final Path CUSTOM_SOUND_DIRECTORY = GiveawayHistory.DIRECTORY.resolve("sounds");
 	/** Clips are held fully in memory, so refuse very large custom files. */
@@ -61,6 +74,9 @@ class GiveawaySelectorSoundPlayer
 
 	private final Client client;
 	private final ClientThread clientThread;
+	private final ScheduledExecutorService executor;
+	/** Pending repeats of game sounds, cancelled when sounds are stopped. */
+	private final List<ScheduledFuture<?>> pendingRepeats = new ArrayList<>();
 
 	/** Loaded custom sounds; any sound missing here is played by the game. */
 	private final Map<Sound, Clip[]> customClips = new EnumMap<>(Sound.class);
@@ -70,10 +86,11 @@ class GiveawaySelectorSoundPlayer
 	private int generation;
 
 	@Inject
-	GiveawaySelectorSoundPlayer(Client client, ClientThread clientThread)
+	GiveawaySelectorSoundPlayer(Client client, ClientThread clientThread, ScheduledExecutorService executor)
 	{
 		this.client = client;
 		this.clientThread = clientThread;
+		this.executor = executor;
 	}
 
 	/**
@@ -118,7 +135,14 @@ class GiveawaySelectorSoundPlayer
 	synchronized void unload()
 	{
 		generation++;
+		cancelRepeats();
 		closeAll();
+	}
+
+	private void cancelRepeats()
+	{
+		pendingRepeats.forEach(future -> future.cancel(false));
+		pendingRepeats.clear();
 	}
 
 	private void closeAll()
@@ -147,7 +171,13 @@ class GiveawaySelectorSoundPlayer
 		if (copies == null)
 		{
 			final int gameVolume = Math.min(100, volumePercent) * MAX_GAME_VOLUME / 100;
-			clientThread.invoke(() -> client.playSoundEffect(sound.gameSoundId, gameVolume));
+			final Runnable playOnce = () -> clientThread.invoke(() -> client.playSoundEffect(sound.gameSoundId, gameVolume));
+			playOnce.run();
+			pendingRepeats.removeIf(Future::isDone);
+			for (int i = 1; i < sound.gameSoundRepeats; i++)
+			{
+				pendingRepeats.add(executor.schedule(playOnce, i * REPEAT_GAP_MS, TimeUnit.MILLISECONDS));
+			}
 			return;
 		}
 
@@ -177,6 +207,7 @@ class GiveawaySelectorSoundPlayer
 
 	synchronized void stopAll()
 	{
+		cancelRepeats();
 		for (Sound sound : customClips.keySet())
 		{
 			stop(sound);
