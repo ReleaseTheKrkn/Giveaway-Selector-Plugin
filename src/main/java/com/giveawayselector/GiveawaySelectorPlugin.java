@@ -197,6 +197,16 @@ public class GiveawaySelectorPlugin extends Plugin
 				}
 			});
 		}
+		else if ("historyRowsShown".equals(event.getKey()))
+		{
+			SwingUtilities.invokeLater(() ->
+			{
+				if (panel != null)
+				{
+					panel.resetHistoryRows();
+				}
+			});
+		}
 		else if ("showHighAlch".equals(event.getKey()))
 		{
 			// Config events can arrive off the Swing thread; the panel may be gone if the plugin stopped

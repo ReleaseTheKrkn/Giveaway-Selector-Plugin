@@ -19,8 +19,10 @@ import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JTextField;
 import javax.swing.SwingConstants;
 import javax.swing.border.EmptyBorder;
@@ -35,8 +37,8 @@ class GiveawaySelectorPanel extends PluginPanel
 {
 	private static final NumberFormat NUMBER_FORMAT = NumberFormat.getIntegerInstance();
 	private static final DateTimeFormatter ROW_TIME = DateTimeFormatter.ofPattern("MMM d, HH:mm");
-	/** The panel shows the newest wins only; winners.csv has the full list. */
-	private static final int MAX_HISTORY_ROWS = 25;
+	/** Upper limit for "Show more", so a huge list can't slow the panel down; winners.csv has everything. */
+	private static final int MAX_HISTORY_ROWS = 200;
 
 	private final ItemManager itemManager;
 	private final GiveawaySelectorConfig config;
@@ -58,9 +60,13 @@ class GiveawaySelectorPanel extends PluginPanel
 	private final JPanel rideGroup = new JPanel();
 	private final JLabel historySummaryLabel = new JLabel("Loading...");
 	private final JPanel historyList = new JPanel();
-	private final JButton openFolderButton = new JButton("Open folder");
 	private final JButton clearHistoryButton = new JButton("Clear list");
-	private final JButton deleteAllButton = new JButton("Delete all winner records");
+	private final JButton moreButton = new JButton("More...");
+	private final JPopupMenu moreMenu = new JPopupMenu();
+	private final JMenuItem openFolderItem = new JMenuItem("Open folder");
+	private final JMenuItem deleteAllItem = new JMenuItem("Delete all winner records...");
+	/** How many history rows are shown now; "Show more" raises it, settings changes reset it. */
+	private int historyRowsShown;
 
 	private GiveawaySelectorPlugin plugin;
 	private GiveawayHistory history;
@@ -304,23 +310,26 @@ class GiveawaySelectorPanel extends PluginPanel
 		historyList.setLayout(new BoxLayout(historyList, BoxLayout.Y_AXIS));
 		historyList.setBackground(ColorScheme.DARK_GRAY_COLOR);
 
-		openFolderButton.setToolTipText("Open the folder with winners.csv and the custom sounds folder");
-		openFolderButton.addActionListener(event -> plugin.openFolder());
 		clearHistoryButton.setToolTipText("Clear this list. winners.csv keeps every winner.");
 		clearHistoryButton.addActionListener(event -> confirmClearHistory());
 		clearHistoryButton.setEnabled(false);
 
-		deleteAllButton.setToolTipText("Permanently delete winners.csv and every saved winner");
-		deleteAllButton.setBackground(new Color(150, 25, 25));
-		deleteAllButton.setForeground(Color.WHITE);
-		deleteAllButton.setFont(deleteAllButton.getFont().deriveFont(Font.BOLD));
-		deleteAllButton.addActionListener(event -> confirmDeleteAll());
-		deleteAllButton.setEnabled(false);
+		openFolderItem.setToolTipText("Open the folder with winners.csv and the custom sounds folder");
+		openFolderItem.addActionListener(event -> plugin.openFolder());
+		deleteAllItem.setToolTipText("Permanently delete winners.csv and every saved winner");
+		deleteAllItem.setForeground(new Color(230, 70, 70));
+		deleteAllItem.addActionListener(event -> confirmDeleteAll());
+		deleteAllItem.setEnabled(false);
+		moreMenu.add(openFolderItem);
+		moreMenu.addSeparator();
+		moreMenu.add(deleteAllItem);
+		moreButton.setToolTipText("Open folder, delete all winner records");
+		moreButton.addActionListener(event -> moreMenu.show(moreButton, 0, moreButton.getHeight()));
 
 		final JPanel buttons = new JPanel(new GridLayout(1, 2, 6, 0));
 		buttons.setBackground(ColorScheme.DARK_GRAY_COLOR);
-		buttons.add(openFolderButton);
 		buttons.add(clearHistoryButton);
+		buttons.add(moreButton);
 
 		addRow(panel, title);
 		panel.add(Box.createVerticalStrut(4));
@@ -329,8 +338,6 @@ class GiveawaySelectorPanel extends PluginPanel
 		addRow(panel, buttons);
 		panel.add(Box.createVerticalStrut(8));
 		addRow(panel, historyList);
-		panel.add(Box.createVerticalStrut(16));
-		addRow(panel, deleteAllButton);
 		return panel;
 	}
 
@@ -375,7 +382,7 @@ class GiveawaySelectorPanel extends PluginPanel
 		{
 			historySummaryLabel.setText("Loading...");
 			clearHistoryButton.setEnabled(false);
-			deleteAllButton.setEnabled(false);
+			deleteAllItem.setEnabled(false);
 			return;
 		}
 
@@ -383,18 +390,50 @@ class GiveawaySelectorPanel extends PluginPanel
 		historySummaryLabel.setText("<html>This list: " + describeTotal(wins.size(), history.getListGeValue())
 			+ "<br>All time: " + describeTotal(history.getAllTimeCount(), history.getAllTimeGeValue()) + "</html>");
 		clearHistoryButton.setEnabled(!wins.isEmpty());
-		deleteAllButton.setEnabled(history.getAllTimeCount() > 0 || !wins.isEmpty());
+		deleteAllItem.setEnabled(history.getAllTimeCount() > 0 || !wins.isEmpty());
 
-		final int shown = Math.min(MAX_HISTORY_ROWS, wins.size());
+		final int baseRows = config.historyRowsShown();
+		if (historyRowsShown < baseRows)
+		{
+			historyRowsShown = baseRows;
+		}
+		final int shown = Math.min(Math.min(historyRowsShown, MAX_HISTORY_ROWS), wins.size());
 		for (int i = 0; i < shown; i++)
 		{
 			addRow(historyList, buildHistoryRow(wins.get(wins.size() - 1 - i)));
 			historyList.add(Box.createVerticalStrut(4));
 		}
 
+		final boolean canShowMore = wins.size() > shown && shown < MAX_HISTORY_ROWS;
+		final boolean canShowLess = shown > baseRows;
+		if (canShowMore || canShowLess)
+		{
+			final JPanel paging = new JPanel(new GridLayout(1, 0, 6, 0));
+			paging.setBackground(ColorScheme.DARK_GRAY_COLOR);
+			if (canShowMore)
+			{
+				final JButton showMore = new JButton("Show more");
+				showMore.setToolTipText((wins.size() - shown) + " older winners in this list");
+				showMore.addActionListener(event ->
+				{
+					historyRowsShown = shown + baseRows;
+					refreshHistory();
+				});
+				paging.add(showMore);
+			}
+			if (canShowLess)
+			{
+				final JButton showLess = new JButton("Show less");
+				showLess.addActionListener(event -> resetHistoryRows());
+				paging.add(showLess);
+			}
+			addRow(historyList, paging);
+			historyList.add(Box.createVerticalStrut(4));
+		}
+
 		if (wins.size() > shown)
 		{
-			final JLabel more = new JLabel("Showing the latest " + shown + ". See winners.csv for all.");
+			final JLabel more = new JLabel("Showing the latest " + shown + " of " + wins.size() + ". winners.csv has all.");
 			more.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
 			more.setFont(FontManager.getRunescapeSmallFont());
 			addRow(historyList, more);
@@ -402,6 +441,13 @@ class GiveawaySelectorPanel extends PluginPanel
 
 		historyList.revalidate();
 		historyList.repaint();
+	}
+
+	/** Back to the "Winners shown" setting, e.g. after it changes or on "Show less". */
+	void resetHistoryRows()
+	{
+		historyRowsShown = config.historyRowsShown();
+		refreshHistory();
 	}
 
 	private static String describeTotal(int count, long geValue)

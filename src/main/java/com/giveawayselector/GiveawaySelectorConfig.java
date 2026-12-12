@@ -249,6 +249,20 @@ public interface GiveawaySelectorConfig extends Config
 		return true;
 	}
 
+	@Range(min = 1, max = 100)
+	@ConfigItem(
+		keyName = "historyRowsShown",
+		name = "Winners shown",
+		description = "How many recent winners the side panel shows at first. \"Show more\" reveals more;"
+			+ " winners.csv always has every winner.",
+		position = 4,
+		section = displaySection
+	)
+	default int historyRowsShown()
+	{
+		return 10;
+	}
+
 	@Range(min = 0, max = 3600)
 	@Units(Units.SECONDS)
 	@ConfigItem(
