@@ -10,6 +10,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.EnumMap;
 import java.util.Map;
+import javax.inject.Inject;
 import javax.inject.Singleton;
 import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioInputStream;
@@ -17,10 +18,14 @@ import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.Clip;
 import javax.sound.sampled.FloatControl;
 import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.Client;
+import net.runelite.api.gameval.SoundEffectID;
+import net.runelite.client.callback.ClientThread;
 
 /**
- * Plays the bundled WAV sounds using preloaded {@link Clip}s. Clips play asynchronously,
- * so no threads are created per sound and callers are never blocked.
+ * Plays the giveaway sounds. By default these are in-game sound effects played by the game client,
+ * so no game audio is bundled with the plugin. With custom sounds turned on, WAV files from
+ * {@link #CUSTOM_SOUND_DIRECTORY} replace the game sounds they are named after.
  */
 @Slf4j
 @Singleton
@@ -29,19 +34,21 @@ class GiveawaySelectorSoundPlayer
 	enum Sound
 	{
 		// Ticks come every 70-95 ms. Restarting a single clip that often drops ticks (about 1 in 4 on
-		// Linux), so ticks rotate through several copies, each finished before it is used again.
-		SCROLLING("scrolling.wav", 4),
-		REALLY_BAD_PRIZE("really_bad_prize.wav", 1),
-		BAD_PRIZE("bad_prize.wav", 1),
-		PRIZE("prize.wav", 1),
-		RARE_PRIZE("rare_prize.wav", 1);
+		// Linux), so custom ticks rotate through several copies, each finished before it is used again.
+		SCROLLING("scrolling.wav", SoundEffectID.PICK, 4),
+		REALLY_BAD_PRIZE("really_bad_prize.wav", SoundEffectID.TRAPDOOR_CLOSE, 1),
+		BAD_PRIZE("bad_prize.wav", SoundEffectID.TREEDOOR_OPEN, 1),
+		PRIZE("prize.wav", SoundEffectID.COINS, 1),
+		RARE_PRIZE("rare_prize.wav", SoundEffectID.SOTN_MUSPAH_UNIQUE_LOOT_02, 1);
 
-		private final String resource;
+		private final String customFileName;
+		private final int gameSoundId;
 		private final int copies;
 
-		Sound(String resource, int copies)
+		Sound(String customFileName, int gameSoundId, int copies)
 		{
-			this.resource = resource;
+			this.customFileName = customFileName;
+			this.gameSoundId = gameSoundId;
 			this.copies = copies;
 		}
 	}
@@ -49,17 +56,30 @@ class GiveawaySelectorSoundPlayer
 	static final Path CUSTOM_SOUND_DIRECTORY = GiveawayHistory.DIRECTORY.resolve("sounds");
 	/** Clips are held fully in memory, so refuse very large custom files. */
 	private static final long MAX_CUSTOM_SOUND_BYTES = 10L * 1024 * 1024;
+	/** The game's loudest sound effect volume. */
+	private static final int MAX_GAME_VOLUME = 127;
 
-	private final Map<Sound, Clip[]> clips = new EnumMap<>(Sound.class);
-	/** Which copy of each sound plays next. */
+	private final Client client;
+	private final ClientThread clientThread;
+
+	/** Loaded custom sounds; any sound missing here is played by the game. */
+	private final Map<Sound, Clip[]> customClips = new EnumMap<>(Sound.class);
+	/** Which copy of each custom sound plays next. */
 	private final int[] nextCopy = new int[Sound.values().length];
 	/** Bumped by every load and unload, so a slow load can tell it has been superseded. */
 	private int generation;
 
+	@Inject
+	GiveawaySelectorSoundPlayer(Client client, ClientThread clientThread)
+	{
+		this.client = client;
+		this.clientThread = clientThread;
+	}
+
 	/**
-	 * Loads all sounds, replacing any already loaded. With {@code useCustom}, WAV files in
-	 * {@link #CUSTOM_SOUND_DIRECTORY} replace the built-in sounds they are named after.
-	 * Opening audio lines can be slow, so call this off the client and Swing threads.
+	 * Loads the custom sounds if {@code useCustom} is set, replacing any already loaded, or unloads
+	 * them otherwise. Reading files and opening audio lines can be slow, so call this off the client
+	 * and Swing threads.
 	 */
 	void load(boolean useCustom)
 	{
@@ -70,16 +90,15 @@ class GiveawaySelectorSoundPlayer
 		}
 
 		final Map<Sound, Clip[]> loaded = new EnumMap<>(Sound.class);
-		for (Sound sound : Sound.values())
+		if (useCustom)
 		{
-			Clip[] copies = useCustom ? openCopies(sound, readCustomSound(sound), true) : null;
-			if (copies == null)
+			for (Sound sound : Sound.values())
 			{
-				copies = openCopies(sound, readBundledSound(sound), false);
-			}
-			if (copies != null)
-			{
-				loaded.put(sound, copies);
+				final Clip[] copies = openCopies(sound, readCustomSound(sound));
+				if (copies != null)
+				{
+					loaded.put(sound, copies);
+				}
 			}
 		}
 
@@ -92,7 +111,7 @@ class GiveawaySelectorSoundPlayer
 				return;
 			}
 			closeAll();
-			clips.putAll(loaded);
+			customClips.putAll(loaded);
 		}
 	}
 
@@ -104,8 +123,8 @@ class GiveawaySelectorSoundPlayer
 
 	private void closeAll()
 	{
-		clips.values().forEach(GiveawaySelectorSoundPlayer::close);
-		clips.clear();
+		customClips.values().forEach(GiveawaySelectorSoundPlayer::close);
+		customClips.clear();
 	}
 
 	private static void close(Clip[] copies)
@@ -119,9 +138,16 @@ class GiveawaySelectorSoundPlayer
 
 	synchronized void play(Sound sound, int volumePercent)
 	{
-		final Clip[] copies = clips.get(sound);
-		if (copies == null || volumePercent <= 0)
+		if (volumePercent <= 0)
 		{
+			return;
+		}
+
+		final Clip[] copies = customClips.get(sound);
+		if (copies == null)
+		{
+			final int gameVolume = Math.min(100, volumePercent) * MAX_GAME_VOLUME / 100;
+			clientThread.invoke(() -> client.playSoundEffect(sound.gameSoundId, gameVolume));
 			return;
 		}
 
@@ -136,9 +162,10 @@ class GiveawaySelectorSoundPlayer
 		clip.start();
 	}
 
+	/** Stops a custom sound. Game sound effects are short and finish on their own. */
 	synchronized void stop(Sound sound)
 	{
-		final Clip[] copies = clips.get(sound);
+		final Clip[] copies = customClips.get(sound);
 		if (copies != null)
 		{
 			for (Clip clip : copies)
@@ -150,33 +177,15 @@ class GiveawaySelectorSoundPlayer
 
 	synchronized void stopAll()
 	{
-		for (Sound sound : clips.keySet())
+		for (Sound sound : customClips.keySet())
 		{
 			stop(sound);
 		}
 	}
 
-	private static byte[] readBundledSound(Sound sound)
-	{
-		try (InputStream in = GiveawaySelectorSoundPlayer.class.getResourceAsStream(sound.resource))
-		{
-			if (in == null)
-			{
-				log.warn("Giveaway selector sound resource not found: {}", sound.resource);
-				return null;
-			}
-			return in.readAllBytes();
-		}
-		catch (IOException ex)
-		{
-			log.warn("Unable to read giveaway selector sound {}", sound.resource, ex);
-			return null;
-		}
-	}
-
 	private static byte[] readCustomSound(Sound sound)
 	{
-		final Path file = CUSTOM_SOUND_DIRECTORY.resolve(sound.resource);
+		final Path file = CUSTOM_SOUND_DIRECTORY.resolve(sound.customFileName);
 		// NOFOLLOW_LINKS: only read real files inside the plugin's folder
 		if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
 		{
@@ -187,7 +196,7 @@ class GiveawaySelectorSoundPlayer
 		{
 			if (Files.size(file) > MAX_CUSTOM_SOUND_BYTES)
 			{
-				log.warn("Custom giveaway sound {} is larger than 10 MB; using the built-in sound", file);
+				log.warn("Custom giveaway sound {} is larger than 10 MB; using the game sound", file);
 				return null;
 			}
 
@@ -198,13 +207,13 @@ class GiveawaySelectorSoundPlayer
 		}
 		catch (IOException ex)
 		{
-			log.warn("Unable to read custom giveaway sound {}; using the built-in sound", file, ex);
+			log.warn("Unable to read custom giveaway sound {}; using the game sound", file, ex);
 			return null;
 		}
 	}
 
 	/** Opens {@link Sound#copies} clips of the sound, or returns null if it can't be played. */
-	private static Clip[] openCopies(Sound sound, byte[] data, boolean custom)
+	private static Clip[] openCopies(Sound sound, byte[] data)
 	{
 		if (data == null)
 		{
@@ -223,7 +232,7 @@ class GiveawaySelectorSoundPlayer
 		}
 		catch (Exception ex)
 		{
-			log.warn("Unable to load {}giveaway sound {}", custom ? "custom " : "", sound.resource, ex);
+			log.warn("Unable to load custom giveaway sound {}; using the game sound", sound.customFileName, ex);
 			for (int i = 0; i < opened; i++)
 			{
 				copies[i].close();
@@ -267,10 +276,10 @@ class GiveawaySelectorSoundPlayer
 			if (!Files.exists(readme))
 			{
 				final StringBuilder text = new StringBuilder("Put your own WAV files here and turn on \"Use custom sounds\""
-					+ " in the Giveaway Selector settings.\nUse these exact names (any missing file uses the built-in sound):\n\n");
+					+ " in the Giveaway Selector settings.\nUse these exact names (any missing file uses the in-game sound):\n\n");
 				for (Sound sound : Sound.values())
 				{
-					text.append("  ").append(sound.resource).append('\n');
+					text.append("  ").append(sound.customFileName).append('\n');
 				}
 				text.append("\nOnly WAV files work. Files over 10 MB are ignored.\n"
 					+ "To reload after changing files, turn \"Use custom sounds\" off and on again.\n");

@@ -67,6 +67,9 @@ public class GiveawaySelectorPlugin extends Plugin
 	private ItemManager itemManager;
 
 	@Inject
+	private ConfigManager configManager;
+
+	@Inject
 	private GiveawaySelectorConfig config;
 
 	@Inject
@@ -121,7 +124,7 @@ public class GiveawaySelectorPlugin extends Plugin
 	{
 		history = injector.getInstance(GiveawayHistory.class);
 		panel = injector.getInstance(GiveawaySelectorPanel.class);
-		panel.init(this, history);
+		panel.init(this, history, isRulesNoticeAccepted());
 		history.load(panel::refreshHistory);
 
 		addNavigationButtonWhenIconLoads();
@@ -172,7 +175,7 @@ public class GiveawaySelectorPlugin extends Plugin
 	}
 
 	/**
-	 * Records the current winner in the history. Re-rolled winners are never recorded because a
+	 * Records the current winner in the history. Redrawn winners are never recorded because a
 	 * winner can only be accepted once, and only while it is the current result.
 	 */
 	void acceptWinner(String typedName)
@@ -216,8 +219,25 @@ public class GiveawaySelectorPlugin extends Plugin
 		});
 	}
 
+	private boolean isRulesNoticeAccepted()
+	{
+		return config.acceptedRulesNotice() >= GiveawaySelectorConfig.RULES_NOTICE_VERSION;
+	}
+
+	void acceptRulesNotice()
+	{
+		configManager.setConfiguration(GiveawaySelectorConfig.GROUP, "acceptedRulesNotice",
+			GiveawaySelectorConfig.RULES_NOTICE_VERSION);
+		panel.showRulesNotice(false);
+	}
+
 	void startRoll()
 	{
+		if (!isRulesNoticeAccepted())
+		{
+			return;
+		}
+
 		stopIdleTimer();
 		clientThread.invoke(() ->
 		{
@@ -226,8 +246,13 @@ public class GiveawaySelectorPlugin extends Plugin
 		});
 	}
 
-	void reroll()
+	void redraw()
 	{
+		if (!isRulesNoticeAccepted())
+		{
+			return;
+		}
+
 		stopIdleTimer();
 		if (prizePool.isEmpty())
 		{

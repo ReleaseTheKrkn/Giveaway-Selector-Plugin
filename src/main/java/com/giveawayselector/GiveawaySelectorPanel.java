@@ -48,7 +48,7 @@ class GiveawaySelectorPanel extends PluginPanel
 	private final JButton acceptButton = new JButton("Accept winner");
 	private final JLabel acceptStatusLabel = new JLabel(" ");
 	private final JButton startButton = new JButton("Start");
-	private final JButton rerollButton = new JButton("Re-roll");
+	private final JButton redrawButton = new JButton("Redraw");
 	private final JButton clearButton = new JButton("Clear");
 	private final JLabel historySummaryLabel = new JLabel("Loading...");
 	private final JPanel historyList = new JPanel();
@@ -66,7 +66,24 @@ class GiveawaySelectorPanel extends PluginPanel
 		this.itemManager = itemManager;
 	}
 
-	void init(GiveawaySelectorPlugin plugin, GiveawayHistory history)
+	/** Shown until the user accepts the rules notice; the giveaway controls stay hidden until then. */
+	static final String RULES_NOTICE_HTML = "<html><body style='width: 170px'>"
+		+ "<b>For free giveaways of your own items only.</b><br><br>"
+		+ "This plugin must <b>never</b> be used for gambling, bets, wagers, staking, dicing, "
+		+ "paid raffles, entries that cost anything, or <i>re-roll giveaways</i> where people tip or pay "
+		+ "(in game or with real money) to have the result redrawn.<br><br>"
+		+ "Jagex's Game Rules on <b>Games of Chance</b> say: \"You must not advertise, organise, promote, "
+		+ "or take part in any games of chance.\" Paid re-roll giveaways also break the "
+		+ "<b>Real World Trading</b> rules. Breaking these rules can get accounts permanently banned.<br><br>"
+		+ "Jagex only allows giveaways that are \"run with good intent, simple mechanics and must be "
+		+ "freely open to everyone.\"<br><br>"
+		+ "You are responsible for how you use this plugin."
+		+ "</body></html>";
+
+	private final JPanel rulesNotice = new JPanel();
+	private final JPanel mainContent = new JPanel();
+
+	void init(GiveawaySelectorPlugin plugin, GiveawayHistory history, boolean rulesAccepted)
 	{
 		this.plugin = plugin;
 		this.history = history;
@@ -75,7 +92,7 @@ class GiveawaySelectorPanel extends PluginPanel
 		setLayout(new BorderLayout(0, 10));
 		setBackground(ColorScheme.DARK_GRAY_COLOR);
 
-		final JPanel content = new JPanel();
+		final JPanel content = mainContent;
 		content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
 		content.setBackground(ColorScheme.DARK_GRAY_COLOR);
 
@@ -89,9 +106,48 @@ class GiveawaySelectorPanel extends PluginPanel
 		content.add(Box.createVerticalStrut(16));
 		addRow(content, buildHistoryPanel());
 
-		add(content, BorderLayout.NORTH);
-		rerollButton.setEnabled(false);
+		buildRulesNotice();
+		final JPanel pages = new JPanel();
+		pages.setLayout(new BoxLayout(pages, BoxLayout.Y_AXIS));
+		pages.setBackground(ColorScheme.DARK_GRAY_COLOR);
+		addRow(pages, rulesNotice);
+		addRow(pages, content);
+		add(pages, BorderLayout.NORTH);
+
+		redrawButton.setEnabled(false);
 		setAcceptEnabled(false);
+		showRulesNotice(!rulesAccepted);
+	}
+
+	private void buildRulesNotice()
+	{
+		rulesNotice.setLayout(new BoxLayout(rulesNotice, BoxLayout.Y_AXIS));
+		rulesNotice.setBackground(ColorScheme.DARK_GRAY_COLOR);
+
+		final JLabel title = new JLabel("Before you start");
+		title.setForeground(ColorScheme.BRAND_ORANGE);
+		title.setFont(title.getFont().deriveFont(Font.BOLD, 18f));
+
+		final JLabel text = new JLabel(RULES_NOTICE_HTML);
+		text.setForeground(ColorScheme.TEXT_COLOR);
+
+		final JButton agree = new JButton("I understand and agree");
+		agree.setToolTipText("Agree to only use this plugin for free giveaways, never for gambling");
+		agree.addActionListener(event -> plugin.acceptRulesNotice());
+
+		addRow(rulesNotice, title);
+		rulesNotice.add(Box.createVerticalStrut(10));
+		addRow(rulesNotice, text);
+		rulesNotice.add(Box.createVerticalStrut(12));
+		addRow(rulesNotice, agree);
+	}
+
+	void showRulesNotice(boolean show)
+	{
+		rulesNotice.setVisible(show);
+		mainContent.setVisible(!show);
+		revalidate();
+		repaint();
 	}
 
 	private JPanel buildHeader()
@@ -174,12 +230,14 @@ class GiveawaySelectorPanel extends PluginPanel
 		controls.setBackground(ColorScheme.DARK_GRAY_COLOR);
 
 		startButton.addActionListener(event -> plugin.startRoll());
-		rerollButton.addActionListener(event -> plugin.reroll());
+		redrawButton.setToolTipText("Draw a new winner from the same items, e.g. if the winner can't claim."
+			+ " Never in exchange for tips or payment.");
+		redrawButton.addActionListener(event -> plugin.redraw());
 		clearButton.addActionListener(event -> plugin.clear());
 
 		addRow(controls, startButton);
 		controls.add(Box.createVerticalStrut(6));
-		addRow(controls, rerollButton);
+		addRow(controls, redrawButton);
 		controls.add(Box.createVerticalStrut(6));
 		addRow(controls, clearButton);
 		return controls;
@@ -354,7 +412,7 @@ class GiveawaySelectorPanel extends PluginPanel
 		prizeValueLabel.setText(" ");
 		iconLabel.setIcon(null);
 		startButton.setEnabled(true);
-		rerollButton.setEnabled(poolSize > 0);
+		redrawButton.setEnabled(poolSize > 0);
 		setAcceptEnabled(false);
 		acceptStatusLabel.setText(" ");
 	}
@@ -367,7 +425,7 @@ class GiveawaySelectorPanel extends PluginPanel
 		prizeValueLabel.setText(" ");
 		iconLabel.setIcon(null);
 		startButton.setEnabled(true);
-		rerollButton.setEnabled(false);
+		redrawButton.setEnabled(false);
 		setAcceptEnabled(false);
 		acceptStatusLabel.setText(" ");
 	}
@@ -377,7 +435,7 @@ class GiveawaySelectorPanel extends PluginPanel
 		statusLabel.setText("Selecting");
 		poolLabel.setText(poolSize + " eligible prizes");
 		startButton.setEnabled(false);
-		rerollButton.setEnabled(false);
+		redrawButton.setEnabled(false);
 		setAcceptEnabled(false);
 		acceptStatusLabel.setText(" ");
 	}
@@ -395,7 +453,7 @@ class GiveawaySelectorPanel extends PluginPanel
 		poolLabel.setText(poolSize + " eligible prizes");
 		setPrize(prize);
 		startButton.setEnabled(true);
-		rerollButton.setEnabled(true);
+		redrawButton.setEnabled(true);
 		setAcceptEnabled(true);
 		acceptStatusLabel.setText(" ");
 	}

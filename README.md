@@ -6,10 +6,30 @@ The plugin does not click, withdraw, trade, type, modify menus, or send gameplay
 actions. It only reads the bank item container and shows a visual selector, including
 a highlight around the highlighted/winning item.
 
-## Features 
+## ⚠ For free giveaways only — never for gambling
+
+This plugin exists to give away **your own items, for free**. It must never be
+used for gambling, bets, wagers, staking, dicing, raffles or entries that cost
+anything, or "re-roll giveaways" where people tip or pay (in game or with real
+money) to have a result redrawn.
+
+- Jagex's [Game Rules](https://oldschool.runescape.wiki/w/Code_of_Conduct) on
+  **Games of Chance**: *"You must not advertise, organise, promote, or take part
+  in any games of chance."*
+- Jagex's [Games of Chance & RWT](https://secure.runescape.com/m=news/games-of-chance--rwt?oldschool=1)
+  post (13 October 2022) says re-roll giveaways break the **Real World Trading**
+  rules, and that giveaways are only acceptable when *"run with good intent,
+  simple mechanics and must be freely open to everyone."*
+
+Breaking these rules can get accounts permanently banned. The plugin shows this
+notice on first use and won't run a selection until it has been accepted. You
+are responsible for how you use it.
+
+## Features
 
 - Start a roll from the currently open bank.
-- Additional choices to "Re-roll" or "Clear" the menu.
+- Additional choices to "Redraw" (only when a winner genuinely can't claim, never
+  for tips or payment) or "Clear" the menu.
 - Optional tradeable-only and minimum GE value filters.
 - Positioning options for the overlay.
 - Bank item square highlight while selecting and after landing on a winner.
@@ -38,10 +58,21 @@ over the network.
 
 ## Sounds
 
-The built-in sounds are the WAV files in `src/main/resources/com/giveawayselector/`.
-The originals live in `sounds/`.
+By default the plugin plays in-game sound effects through the game client, so no
+game audio is bundled with it:
 
-To convert an MP3 (for a built-in or custom sound):
+| Moment | Sound effect ID |
+|---|---|
+| Scrolling tick | 2581 |
+| Really bad prize | 90 |
+| Bad prize | 93 |
+| Prize | 2115 |
+| Rare prize | 6765 |
+
+To use your own sounds, put WAV files in `.runelite/giveaway-selector/sounds/`
+(the folder's `README.txt` lists the file names) and enable "Use custom sounds".
+
+To convert an MP3 to WAV:
 ```
-ffmpeg -i sounds/prize.mp3 -ac 1 -ar 44100 -c:a pcm_s16le src/main/resources/com/giveawayselector/prize.wav
+ffmpeg -i my-sound.mp3 -ac 1 -ar 44100 -c:a pcm_s16le prize.wav
 ```

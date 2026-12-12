@@ -122,6 +122,20 @@ public interface GiveawaySelectorConfig extends Config
 		}
 	}
 
+	/** Bump when the rules notice changes, so users see and accept the new wording. */
+	int RULES_NOTICE_VERSION = 1;
+
+	@ConfigItem(
+		keyName = "acceptedRulesNotice",
+		name = "",
+		description = "Version of the no-gambling notice the user accepted",
+		hidden = true
+	)
+	default int acceptedRulesNotice()
+	{
+		return 0;
+	}
+
 	@ConfigItem(
 		keyName = "prizeScope",
 		name = "Prize selection",
@@ -277,9 +291,9 @@ public interface GiveawaySelectorConfig extends Config
 	@ConfigItem(
 		keyName = "customSounds",
 		name = "Use custom sounds",
-		description = "Play your own WAV files from .runelite/giveaway-selector/sounds instead of the built-in sounds."
+		description = "Play your own WAV files from .runelite/giveaway-selector/sounds instead of the in-game sounds."
 			+ " Name them scrolling.wav, really_bad_prize.wav, bad_prize.wav, prize.wav and rare_prize.wav."
-			+ " Any file that is missing uses the built-in sound. Turn this off and on again to reload changed files.",
+			+ " Any file that is missing uses the in-game sound. Turn this off and on again to reload changed files.",
 		position = 1,
 		section = soundSection
 	)
