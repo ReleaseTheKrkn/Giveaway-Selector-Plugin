@@ -6,12 +6,12 @@ The plugin does not click, withdraw, trade, type, modify menus, or send gameplay
 actions. It only reads the bank item container and shows a visual selector, including
 a highlight around the highlighted/winning item.
 
-## ⚠ For free giveaways only — never for gambling
+## ⚠ For free giveaways only ⚠ Just say neigh to gambling!
 
-This plugin exists to give away **your own items, for free**. It must never be
+This plugin is for you to give away **your own items, for free**. It must never be
 used for gambling, bets, wagers, staking, dicing, raffles or entries that cost
 anything, or "re-roll giveaways" where people tip or pay (in game or with real
-money) to have a result redrawn.
+money) to have a prize re-drawn.
 
 - Jagex's [Game Rules](https://oldschool.runescape.wiki/w/Code_of_Conduct) on
   **Games of Chance**: *"You must not advertise, organise, promote, or take part
@@ -22,7 +22,7 @@ money) to have a result redrawn.
   simple mechanics and must be freely open to everyone."*
 
 Breaking these rules can get accounts permanently banned. The plugin shows this
-notice on first use and won't run a selection until it has been accepted. You
+notice on first-use and won't run a selection until it has been accepted. You
 are responsible for how you use it.
 
 ## Features
