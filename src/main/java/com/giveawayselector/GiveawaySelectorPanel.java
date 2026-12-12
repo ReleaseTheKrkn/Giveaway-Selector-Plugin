@@ -39,6 +39,9 @@ class GiveawaySelectorPanel extends PluginPanel
 	private static final int MAX_HISTORY_ROWS = 25;
 
 	private final ItemManager itemManager;
+	private final GiveawaySelectorConfig config;
+	/** The prize currently shown, so its value line can be redrawn when settings change. */
+	private GiveawayPrize shownPrize;
 	private final JLabel statusLabel = new JLabel("Ready");
 	private final JLabel poolLabel = new JLabel("Open your bank and start a selection");
 	private final JLabel iconLabel = new JLabel();
@@ -47,8 +50,8 @@ class GiveawaySelectorPanel extends PluginPanel
 	private final JTextField winnerField = new JTextField();
 	private final JButton acceptButton = new JButton("Accept winner");
 	private final JLabel acceptStatusLabel = new JLabel(" ");
-	private final JButton startButton = new JButton("Start");
-	private final JButton redrawButton = new JButton("Redraw");
+	private final JButton startButton = new JButton("Roll it");
+	private final JButton redrawButton = new JButton("Let it ride!");
 	private final JButton clearButton = new JButton("Clear");
 	private final JLabel historySummaryLabel = new JLabel("Loading...");
 	private final JPanel historyList = new JPanel();
@@ -60,10 +63,11 @@ class GiveawaySelectorPanel extends PluginPanel
 	private GiveawayHistory history;
 
 	@Inject
-	GiveawaySelectorPanel(ItemManager itemManager)
+	GiveawaySelectorPanel(ItemManager itemManager, GiveawaySelectorConfig config)
 	{
 		super();
 		this.itemManager = itemManager;
+		this.config = config;
 	}
 
 	/** Shown until the user accepts the rules notice; the giveaway controls stay hidden until then. */
@@ -399,8 +403,8 @@ class GiveawaySelectorPanel extends PluginPanel
 		row.add(icon, BorderLayout.WEST);
 		row.add(text, BorderLayout.CENTER);
 		row.setToolTipText(win.getItemName() + " x" + NUMBER_FORMAT.format(win.getQuantity()) + ", "
-			+ NUMBER_FORMAT.format(win.getGeValue()) + " gp (GE), "
-			+ NUMBER_FORMAT.format(win.getHaValue()) + " gp (HA)");
+			+ NUMBER_FORMAT.format(win.getGeValue()) + " gp (GE)"
+			+ (config.showHighAlch() ? ", " + NUMBER_FORMAT.format(win.getHaValue()) + " gp (HA)" : ""));
 		return row;
 	}
 
@@ -409,6 +413,7 @@ class GiveawaySelectorPanel extends PluginPanel
 		statusLabel.setText("Ready");
 		poolLabel.setText(poolSize > 0 ? poolSize + " prizes in the last selection" : "Open your bank and start a selection");
 		prizeNameLabel.setText("No prize selected");
+		shownPrize = null;
 		prizeValueLabel.setText(" ");
 		iconLabel.setIcon(null);
 		startButton.setEnabled(true);
@@ -422,6 +427,7 @@ class GiveawaySelectorPanel extends PluginPanel
 		statusLabel.setText("No eligible items");
 		poolLabel.setText("Check the plugin filters or open your bank");
 		prizeNameLabel.setText("No prize selected");
+		shownPrize = null;
 		prizeValueLabel.setText(" ");
 		iconLabel.setIcon(null);
 		startButton.setEnabled(true);
@@ -484,8 +490,27 @@ class GiveawaySelectorPanel extends PluginPanel
 			image.addTo(iconLabel);
 		}
 		prizeNameLabel.setText(prize.getName());
-		prizeValueLabel.setText("GE: " + NUMBER_FORMAT.format(prize.getGeValue()) + " gp | HA: "
-			+ NUMBER_FORMAT.format(prize.getHaValue()) + " gp");
+		shownPrize = prize;
+		showPrizeValue();
+	}
+
+	private void showPrizeValue()
+	{
+		if (shownPrize == null)
+		{
+			prizeValueLabel.setText(" ");
+			return;
+		}
+
+		prizeValueLabel.setText("GE: " + NUMBER_FORMAT.format(shownPrize.getGeValue()) + " gp"
+			+ (config.showHighAlch() ? " | HA: " + NUMBER_FORMAT.format(shownPrize.getHaValue()) + " gp" : ""));
+	}
+
+	/** Redraws values after a display setting changes. */
+	void refreshValues()
+	{
+		showPrizeValue();
+		refreshHistory();
 	}
 
 	/**

@@ -173,8 +173,8 @@ class GiveawaySelectorOverlay extends Overlay
 
 		graphics.setFont(graphics.getFont().deriveFont(Font.PLAIN, compact ? 12f : 13f));
 		graphics.setColor(new Color(210, 210, 210));
-		final String value = "GE: " + NUMBER_FORMAT.format(prize.getGeValue()) + " gp | HA: "
-			+ NUMBER_FORMAT.format(prize.getHaValue()) + " gp";
+		final String value = "GE: " + NUMBER_FORMAT.format(prize.getGeValue()) + " gp"
+			+ (config.showHighAlch() ? " | HA: " + NUMBER_FORMAT.format(prize.getHaValue()) + " gp" : "");
 		drawClippedString(graphics, value, x, y + 42, maxWidth);
 	}
 

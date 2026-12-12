@@ -222,6 +222,19 @@ public interface GiveawaySelectorConfig extends Config
 		return true;
 	}
 
+	@ConfigItem(
+		keyName = "showHighAlch",
+		name = "Show high alch value",
+		description = "Show the high alchemy value next to the GE value in the overlay and side panel."
+			+ " The winners.csv file always includes it.",
+		position = 3,
+		section = displaySection
+	)
+	default boolean showHighAlch()
+	{
+		return true;
+	}
+
 	@Range(min = 0, max = 3600)
 	@Units(Units.SECONDS)
 	@ConfigItem(

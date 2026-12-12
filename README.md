@@ -28,7 +28,7 @@ are responsible for how you use it.
 ## Features
 
 - Start a roll from the currently open bank.
-- Additional choices to "Redraw" (only when a winner genuinely can't claim, never
+- Additional choices to "Let it ride!" (only when a winner genuinely can't claim, never
   for tips or payment) or "Clear" the menu.
 - Optional tradeable-only and minimum G.E. value filters.
 - Positioning options for the overlay.

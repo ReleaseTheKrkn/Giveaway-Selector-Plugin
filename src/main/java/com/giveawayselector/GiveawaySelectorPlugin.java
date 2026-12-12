@@ -158,9 +158,25 @@ public class GiveawaySelectorPlugin extends Plugin
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
-		if (GiveawaySelectorConfig.GROUP.equals(event.getGroup()) && "customSounds".equals(event.getKey()))
+		if (!GiveawaySelectorConfig.GROUP.equals(event.getGroup()))
+		{
+			return;
+		}
+
+		if ("customSounds".equals(event.getKey()))
 		{
 			reloadSounds();
+		}
+		else if ("showHighAlch".equals(event.getKey()))
+		{
+			// Config events can arrive off the Swing thread; the panel may be gone if the plugin stopped
+			SwingUtilities.invokeLater(() ->
+			{
+				if (panel != null)
+				{
+					panel.refreshValues();
+				}
+			});
 		}
 	}
 
