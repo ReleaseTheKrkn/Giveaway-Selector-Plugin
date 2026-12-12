@@ -1,0 +1,444 @@
+package com.giveawayselector;
+
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.GridLayout;
+import java.text.NumberFormat;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import javax.inject.Inject;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JTextField;
+import javax.swing.SwingConstants;
+import javax.swing.border.EmptyBorder;
+import net.runelite.client.game.ItemManager;
+import net.runelite.client.ui.ColorScheme;
+import net.runelite.client.ui.FontManager;
+import net.runelite.client.ui.PluginPanel;
+import net.runelite.client.util.AsyncBufferedImage;
+import net.runelite.client.util.QuantityFormatter;
+
+class GiveawaySelectorPanel extends PluginPanel
+{
+	private static final NumberFormat NUMBER_FORMAT = NumberFormat.getIntegerInstance();
+	private static final DateTimeFormatter ROW_TIME = DateTimeFormatter.ofPattern("MMM d, HH:mm");
+	/** The panel shows the newest wins only; winners.csv has the full list. */
+	private static final int MAX_HISTORY_ROWS = 25;
+
+	private final ItemManager itemManager;
+	private final JLabel statusLabel = new JLabel("Ready");
+	private final JLabel poolLabel = new JLabel("Open your bank and start a selection");
+	private final JLabel iconLabel = new JLabel();
+	private final JLabel prizeNameLabel = new JLabel("No prize selected");
+	private final JLabel prizeValueLabel = new JLabel(" ");
+	private final JTextField winnerField = new JTextField();
+	private final JButton acceptButton = new JButton("Accept winner");
+	private final JLabel acceptStatusLabel = new JLabel(" ");
+	private final JButton startButton = new JButton("Start");
+	private final JButton rerollButton = new JButton("Re-roll");
+	private final JButton clearButton = new JButton("Clear");
+	private final JLabel historySummaryLabel = new JLabel("Loading...");
+	private final JPanel historyList = new JPanel();
+	private final JButton openFolderButton = new JButton("Open folder");
+	private final JButton clearHistoryButton = new JButton("Clear list");
+	private final JButton deleteAllButton = new JButton("Delete all winner records");
+
+	private GiveawaySelectorPlugin plugin;
+	private GiveawayHistory history;
+
+	@Inject
+	GiveawaySelectorPanel(ItemManager itemManager)
+	{
+		super();
+		this.itemManager = itemManager;
+	}
+
+	void init(GiveawaySelectorPlugin plugin, GiveawayHistory history)
+	{
+		this.plugin = plugin;
+		this.history = history;
+
+		setBorder(new EmptyBorder(10, 10, 10, 10));
+		setLayout(new BorderLayout(0, 10));
+		setBackground(ColorScheme.DARK_GRAY_COLOR);
+
+		final JPanel content = new JPanel();
+		content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
+		content.setBackground(ColorScheme.DARK_GRAY_COLOR);
+
+		addRow(content, buildHeader());
+		content.add(Box.createVerticalStrut(10));
+		addRow(content, buildPrizePanel());
+		content.add(Box.createVerticalStrut(8));
+		addRow(content, buildAcceptPanel());
+		content.add(Box.createVerticalStrut(10));
+		addRow(content, buildControls());
+		content.add(Box.createVerticalStrut(16));
+		addRow(content, buildHistoryPanel());
+
+		add(content, BorderLayout.NORTH);
+		rerollButton.setEnabled(false);
+		setAcceptEnabled(false);
+	}
+
+	private JPanel buildHeader()
+	{
+		final JPanel header = new JPanel();
+		header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
+		header.setBackground(ColorScheme.DARK_GRAY_COLOR);
+
+		statusLabel.setForeground(ColorScheme.BRAND_ORANGE);
+		statusLabel.setFont(statusLabel.getFont().deriveFont(Font.BOLD, 18f));
+		poolLabel.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+
+		addRow(header, statusLabel);
+		header.add(Box.createVerticalStrut(4));
+		addRow(header, poolLabel);
+		return header;
+	}
+
+	private JPanel buildPrizePanel()
+	{
+		final JPanel prizePanel = new JPanel(new GridBagLayout());
+		prizePanel.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		prizePanel.setBorder(BorderFactory.createEmptyBorder(12, 10, 12, 10));
+
+		iconLabel.setPreferredSize(new Dimension(48, 48));
+		iconLabel.setHorizontalAlignment(SwingConstants.CENTER);
+		prizeNameLabel.setForeground(ColorScheme.TEXT_COLOR);
+		prizeNameLabel.setFont(prizeNameLabel.getFont().deriveFont(Font.BOLD));
+		prizeValueLabel.setForeground(ColorScheme.GRAND_EXCHANGE_PRICE);
+
+		final GridBagConstraints c = new GridBagConstraints();
+		c.gridx = 0;
+		c.gridy = 0;
+		c.gridheight = 2;
+		c.anchor = GridBagConstraints.NORTHWEST;
+		c.insets.set(0, 0, 0, 8);
+		prizePanel.add(iconLabel, c);
+
+		c.gridx = 1;
+		c.gridheight = 1;
+		c.weightx = 1;
+		c.fill = GridBagConstraints.HORIZONTAL;
+		c.insets.set(2, 0, 0, 0);
+		prizePanel.add(prizeNameLabel, c);
+
+		c.gridy = 1;
+		c.insets.set(4, 0, 0, 0);
+		prizePanel.add(prizeValueLabel, c);
+		return prizePanel;
+	}
+
+	private JPanel buildAcceptPanel()
+	{
+		final JPanel panel = new JPanel();
+		panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+		panel.setBackground(ColorScheme.DARK_GRAY_COLOR);
+
+		final JLabel nameLabel = new JLabel("Winner's name (optional)");
+		nameLabel.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		winnerField.setToolTipText("Saved with the win. Letters, numbers, spaces, - and _ only, up to 12 characters.");
+		winnerField.addActionListener(event -> acceptButton.doClick());
+		acceptButton.setToolTipText("Save this winner to the giveaway history");
+		acceptButton.addActionListener(event -> plugin.acceptWinner(winnerField.getText()));
+		acceptStatusLabel.setForeground(ColorScheme.PROGRESS_COMPLETE_COLOR);
+
+		addRow(panel, nameLabel);
+		panel.add(Box.createVerticalStrut(4));
+		addRow(panel, winnerField);
+		panel.add(Box.createVerticalStrut(6));
+		addRow(panel, acceptButton);
+		panel.add(Box.createVerticalStrut(4));
+		addRow(panel, acceptStatusLabel);
+		return panel;
+	}
+
+	private JPanel buildControls()
+	{
+		final JPanel controls = new JPanel();
+		controls.setLayout(new BoxLayout(controls, BoxLayout.Y_AXIS));
+		controls.setBackground(ColorScheme.DARK_GRAY_COLOR);
+
+		startButton.addActionListener(event -> plugin.startRoll());
+		rerollButton.addActionListener(event -> plugin.reroll());
+		clearButton.addActionListener(event -> plugin.clear());
+
+		addRow(controls, startButton);
+		controls.add(Box.createVerticalStrut(6));
+		addRow(controls, rerollButton);
+		controls.add(Box.createVerticalStrut(6));
+		addRow(controls, clearButton);
+		return controls;
+	}
+
+	private JPanel buildHistoryPanel()
+	{
+		final JPanel panel = new JPanel();
+		panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+		panel.setBackground(ColorScheme.DARK_GRAY_COLOR);
+
+		final JLabel title = new JLabel("Giveaway history");
+		title.setForeground(ColorScheme.BRAND_ORANGE);
+		title.setFont(title.getFont().deriveFont(Font.BOLD, 15f));
+		historySummaryLabel.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+
+		historyList.setLayout(new BoxLayout(historyList, BoxLayout.Y_AXIS));
+		historyList.setBackground(ColorScheme.DARK_GRAY_COLOR);
+
+		openFolderButton.setToolTipText("Open the folder with winners.csv and the custom sounds folder");
+		openFolderButton.addActionListener(event -> plugin.openFolder());
+		clearHistoryButton.setToolTipText("Clear this list. winners.csv keeps every winner.");
+		clearHistoryButton.addActionListener(event -> confirmClearHistory());
+		clearHistoryButton.setEnabled(false);
+
+		deleteAllButton.setToolTipText("Permanently delete winners.csv and every saved winner");
+		deleteAllButton.setBackground(new Color(150, 25, 25));
+		deleteAllButton.setForeground(Color.WHITE);
+		deleteAllButton.setFont(deleteAllButton.getFont().deriveFont(Font.BOLD));
+		deleteAllButton.addActionListener(event -> confirmDeleteAll());
+		deleteAllButton.setEnabled(false);
+
+		final JPanel buttons = new JPanel(new GridLayout(1, 2, 6, 0));
+		buttons.setBackground(ColorScheme.DARK_GRAY_COLOR);
+		buttons.add(openFolderButton);
+		buttons.add(clearHistoryButton);
+
+		addRow(panel, title);
+		panel.add(Box.createVerticalStrut(4));
+		addRow(panel, historySummaryLabel);
+		panel.add(Box.createVerticalStrut(8));
+		addRow(panel, buttons);
+		panel.add(Box.createVerticalStrut(8));
+		addRow(panel, historyList);
+		panel.add(Box.createVerticalStrut(16));
+		addRow(panel, deleteAllButton);
+		return panel;
+	}
+
+	private void confirmClearHistory()
+	{
+		final int choice = JOptionPane.showConfirmDialog(this,
+			"Clear the " + history.getWins().size() + " winners from this list?\n"
+				+ "They stay in winners.csv and in the all-time totals.",
+			"Clear giveaway list", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+		if (choice == JOptionPane.YES_OPTION)
+		{
+			plugin.clearHistoryList();
+		}
+	}
+
+	private void confirmDeleteAll()
+	{
+		final String typed = JOptionPane.showInputDialog(this,
+			"This permanently deletes winners.csv and all " + history.getAllTimeCount() + " recorded winners.\n"
+				+ "It cannot be undone.\n\n"
+				+ "Type DELETE to confirm.",
+			"Delete all winner records", JOptionPane.WARNING_MESSAGE);
+		if (typed == null)
+		{
+			return;
+		}
+
+		if (!"DELETE".equals(typed.trim()))
+		{
+			JOptionPane.showMessageDialog(this, "Nothing was deleted.", "Delete all winner records",
+				JOptionPane.INFORMATION_MESSAGE);
+			return;
+		}
+
+		plugin.deleteAllRecords();
+	}
+
+	void refreshHistory()
+	{
+		historyList.removeAll();
+		if (!history.isLoaded())
+		{
+			historySummaryLabel.setText("Loading...");
+			clearHistoryButton.setEnabled(false);
+			deleteAllButton.setEnabled(false);
+			return;
+		}
+
+		final List<GiveawayWin> wins = history.getWins();
+		historySummaryLabel.setText("<html>This list: " + describeTotal(wins.size(), history.getListGeValue())
+			+ "<br>All time: " + describeTotal(history.getAllTimeCount(), history.getAllTimeGeValue()) + "</html>");
+		clearHistoryButton.setEnabled(!wins.isEmpty());
+		deleteAllButton.setEnabled(history.getAllTimeCount() > 0 || !wins.isEmpty());
+
+		final int shown = Math.min(MAX_HISTORY_ROWS, wins.size());
+		for (int i = 0; i < shown; i++)
+		{
+			addRow(historyList, buildHistoryRow(wins.get(wins.size() - 1 - i)));
+			historyList.add(Box.createVerticalStrut(4));
+		}
+
+		if (wins.size() > shown)
+		{
+			final JLabel more = new JLabel("Showing the latest " + shown + ". See winners.csv for all.");
+			more.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+			more.setFont(FontManager.getRunescapeSmallFont());
+			addRow(historyList, more);
+		}
+
+		historyList.revalidate();
+		historyList.repaint();
+	}
+
+	private static String describeTotal(int count, long geValue)
+	{
+		return count + (count == 1 ? " prize, " : " prizes, ") + QuantityFormatter.quantityToStackSize(geValue) + " gp";
+	}
+
+	private JPanel buildHistoryRow(GiveawayWin win)
+	{
+		final JPanel row = new JPanel(new BorderLayout(8, 0));
+		row.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		row.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+
+		final JLabel icon = new JLabel();
+		icon.setPreferredSize(new Dimension(36, 32));
+		icon.setHorizontalAlignment(SwingConstants.CENTER);
+		final AsyncBufferedImage image = itemManager.getImage(win.getItemId(), win.getQuantity(), win.getQuantity() > 1);
+		if (image != null)
+		{
+			image.addTo(icon);
+		}
+
+		final JLabel name = new JLabel(win.getItemName()
+			+ (win.getQuantity() > 1 ? " x" + NUMBER_FORMAT.format(win.getQuantity()) : ""));
+		name.setForeground(ColorScheme.TEXT_COLOR);
+
+		final JLabel value = new JLabel(QuantityFormatter.quantityToStackSize(win.getGeValue()) + " gp"
+			+ (win.getWinner() != null ? " - " + win.getWinner() : ""));
+		value.setForeground(ColorScheme.GRAND_EXCHANGE_PRICE);
+		value.setFont(FontManager.getRunescapeSmallFont());
+
+		final JLabel time = new JLabel(ROW_TIME.format(Instant.ofEpochMilli(win.getTimestamp()).atZone(ZoneId.systemDefault())));
+		time.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		time.setFont(FontManager.getRunescapeSmallFont());
+
+		final JPanel text = new JPanel(new GridLayout(3, 1));
+		text.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		text.add(name);
+		text.add(value);
+		text.add(time);
+
+		row.add(icon, BorderLayout.WEST);
+		row.add(text, BorderLayout.CENTER);
+		row.setToolTipText(win.getItemName() + " x" + NUMBER_FORMAT.format(win.getQuantity()) + ", "
+			+ NUMBER_FORMAT.format(win.getGeValue()) + " gp (GE), "
+			+ NUMBER_FORMAT.format(win.getHaValue()) + " gp (HA)");
+		return row;
+	}
+
+	void showIdle(int poolSize)
+	{
+		statusLabel.setText("Ready");
+		poolLabel.setText(poolSize > 0 ? poolSize + " prizes in the last selection" : "Open your bank and start a selection");
+		prizeNameLabel.setText("No prize selected");
+		prizeValueLabel.setText(" ");
+		iconLabel.setIcon(null);
+		startButton.setEnabled(true);
+		rerollButton.setEnabled(poolSize > 0);
+		setAcceptEnabled(false);
+		acceptStatusLabel.setText(" ");
+	}
+
+	void showNoItems()
+	{
+		statusLabel.setText("No eligible items");
+		poolLabel.setText("Check the plugin filters or open your bank");
+		prizeNameLabel.setText("No prize selected");
+		prizeValueLabel.setText(" ");
+		iconLabel.setIcon(null);
+		startButton.setEnabled(true);
+		rerollButton.setEnabled(false);
+		setAcceptEnabled(false);
+		acceptStatusLabel.setText(" ");
+	}
+
+	void showSpinning(int poolSize)
+	{
+		statusLabel.setText("Selecting");
+		poolLabel.setText(poolSize + " eligible prizes");
+		startButton.setEnabled(false);
+		rerollButton.setEnabled(false);
+		setAcceptEnabled(false);
+		acceptStatusLabel.setText(" ");
+	}
+
+	void showCurrent(GiveawayPrize prize, int poolSize)
+	{
+		statusLabel.setText("Selecting");
+		poolLabel.setText(poolSize + " eligible prizes");
+		setPrize(prize);
+	}
+
+	void showWinner(GiveawayPrize prize, int poolSize)
+	{
+		statusLabel.setText("Winner");
+		poolLabel.setText(poolSize + " eligible prizes");
+		setPrize(prize);
+		startButton.setEnabled(true);
+		rerollButton.setEnabled(true);
+		setAcceptEnabled(true);
+		acceptStatusLabel.setText(" ");
+	}
+
+	void showAccepted(GiveawayWin win)
+	{
+		setAcceptEnabled(false);
+		winnerField.setText("");
+		acceptStatusLabel.setText(win.getWinner() != null ? "Saved - won by " + win.getWinner() : "Saved to history");
+	}
+
+	private void setAcceptEnabled(boolean enabled)
+	{
+		acceptButton.setEnabled(enabled);
+		winnerField.setEnabled(enabled);
+	}
+
+	private void setPrize(GiveawayPrize prize)
+	{
+		if (prize == null)
+		{
+			return;
+		}
+
+		final AsyncBufferedImage image = itemManager.getImage(prize.getItemId(), prize.getQuantity(), false);
+		if (image != null)
+		{
+			image.addTo(iconLabel);
+		}
+		prizeNameLabel.setText(prize.getName());
+		prizeValueLabel.setText("GE: " + NUMBER_FORMAT.format(prize.getGeValue()) + " gp | HA: "
+			+ NUMBER_FORMAT.format(prize.getHaValue()) + " gp");
+	}
+
+	/**
+	 * Adds a full-width, left-aligned row to a vertical BoxLayout panel. Height isn't capped: the panel
+	 * sits at the top of a scroll pane, so rows always get their preferred height, which can change
+	 * (the history list grows as winners are added).
+	 */
+	private static void addRow(JPanel parent, JComponent component)
+	{
+		component.setAlignmentX(LEFT_ALIGNMENT);
+		component.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
+		parent.add(component);
+	}
+}
