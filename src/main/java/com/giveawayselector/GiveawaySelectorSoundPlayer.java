@@ -1,6 +1,5 @@
 package com.giveawayselector;
 
-import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -18,20 +17,17 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import javax.inject.Inject;
 import javax.inject.Singleton;
-import javax.sound.sampled.AudioFormat;
-import javax.sound.sampled.AudioInputStream;
-import javax.sound.sampled.AudioSystem;
-import javax.sound.sampled.Clip;
-import javax.sound.sampled.FloatControl;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.gameval.SoundEffectID;
+import net.runelite.client.audio.AudioPlayer;
 import net.runelite.client.callback.ClientThread;
 
 /**
  * Plays the giveaway sounds. By default these are in-game sound effects played by the game client,
  * so no game audio is bundled with the plugin. With custom sounds turned on, WAV files from
- * {@link #CUSTOM_SOUND_DIRECTORY} replace the game sounds they are named after.
+ * {@link #CUSTOM_SOUND_DIRECTORY} replace the game sounds they are named after and are played with
+ * RuneLite's {@link AudioPlayer}.
  */
 @Slf4j
 @Singleton
@@ -39,15 +35,13 @@ class GiveawaySelectorSoundPlayer
 {
 	enum Sound
 	{
-		// Ticks come every 70-95 ms. Restarting a single clip that often drops ticks (about 1 in 4 on
-		// Linux), so custom ticks rotate through several copies, each finished before it is used again.
-		SCROLLING("scrolling.wav", SoundEffectID.PICK, 1, 0, 4),
+		SCROLLING("scrolling.wav", SoundEffectID.PICK, 1, 0),
 		// The quiz "wrong answer" sound (0.3 s long) three times, each finishing before the next,
 		// with a short pause in between
-		REALLY_BAD_PRIZE("really_bad_prize.wav", SoundEffectID._100_QUESTION_WRONG, 3, 450, 1),
-		BAD_PRIZE("bad_prize.wav", SoundEffectID.INTERFACE_WRONG, 1, 0, 1),
-		PRIZE("prize.wav", SoundEffectID.COINS, 1, 0, 1),
-		RARE_PRIZE("rare_prize.wav", SoundEffectID.SOTN_MUSPAH_UNIQUE_LOOT_02, 1, 0, 1);
+		REALLY_BAD_PRIZE("really_bad_prize.wav", SoundEffectID._100_QUESTION_WRONG, 3, 450),
+		BAD_PRIZE("bad_prize.wav", SoundEffectID.INTERFACE_WRONG, 1, 0),
+		PRIZE("prize.wav", SoundEffectID.COINS, 1, 0),
+		RARE_PRIZE("rare_prize.wav", SoundEffectID.SOTN_MUSPAH_UNIQUE_LOOT_02, 1, 0);
 
 		private final String customFileName;
 		private final int gameSoundId;
@@ -55,49 +49,47 @@ class GiveawaySelectorSoundPlayer
 		private final int gameSoundRepeats;
 		/** Time from the start of one repeat to the start of the next. */
 		private final long repeatIntervalMs;
-		private final int copies;
 
-		Sound(String customFileName, int gameSoundId, int gameSoundRepeats, long repeatIntervalMs, int copies)
+		Sound(String customFileName, int gameSoundId, int gameSoundRepeats, long repeatIntervalMs)
 		{
 			this.customFileName = customFileName;
 			this.gameSoundId = gameSoundId;
 			this.gameSoundRepeats = gameSoundRepeats;
 			this.repeatIntervalMs = repeatIntervalMs;
-			this.copies = copies;
 		}
 	}
 
 	static final Path CUSTOM_SOUND_DIRECTORY = GiveawayHistory.DIRECTORY.resolve("sounds");
-	/** Clips are held fully in memory, so refuse very large custom files. */
+	/** Custom sounds are held in memory, so refuse very large files. */
 	private static final long MAX_CUSTOM_SOUND_BYTES = 10L * 1024 * 1024;
 	/** The game's loudest sound effect volume. */
 	private static final int MAX_GAME_VOLUME = 127;
 
 	private final Client client;
 	private final ClientThread clientThread;
+	private final AudioPlayer audioPlayer;
 	private final ScheduledExecutorService executor;
+
+	/** Loaded custom sound files; any sound missing here is played by the game. */
+	private final Map<Sound, byte[]> customSounds = new EnumMap<>(Sound.class);
 	/** Pending repeats of game sounds, cancelled when sounds are stopped. */
 	private final List<ScheduledFuture<?>> pendingRepeats = new ArrayList<>();
-
-	/** Loaded custom sounds; any sound missing here is played by the game. */
-	private final Map<Sound, Clip[]> customClips = new EnumMap<>(Sound.class);
-	/** Which copy of each custom sound plays next. */
-	private final int[] nextCopy = new int[Sound.values().length];
 	/** Bumped by every load and unload, so a slow load can tell it has been superseded. */
 	private int generation;
 
 	@Inject
-	GiveawaySelectorSoundPlayer(Client client, ClientThread clientThread, ScheduledExecutorService executor)
+	GiveawaySelectorSoundPlayer(Client client, ClientThread clientThread, AudioPlayer audioPlayer,
+		ScheduledExecutorService executor)
 	{
 		this.client = client;
 		this.clientThread = clientThread;
+		this.audioPlayer = audioPlayer;
 		this.executor = executor;
 	}
 
 	/**
-	 * Loads the custom sounds if {@code useCustom} is set, replacing any already loaded, or unloads
-	 * them otherwise. Reading files and opening audio lines can be slow, so call this off the client
-	 * and Swing threads.
+	 * Loads the custom sound files if {@code useCustom} is set, replacing any already loaded, or
+	 * forgets them otherwise. Reads files, so call this off the client and Swing threads.
 	 */
 	void load(boolean useCustom)
 	{
@@ -107,29 +99,26 @@ class GiveawaySelectorSoundPlayer
 			loadGeneration = ++generation;
 		}
 
-		final Map<Sound, Clip[]> loaded = new EnumMap<>(Sound.class);
+		final Map<Sound, byte[]> loaded = new EnumMap<>(Sound.class);
 		if (useCustom)
 		{
 			for (Sound sound : Sound.values())
 			{
-				final Clip[] copies = openCopies(sound, readCustomSound(sound));
-				if (copies != null)
+				final byte[] data = readCustomSound(sound);
+				if (data != null)
 				{
-					loaded.put(sound, copies);
+					loaded.put(sound, data);
 				}
 			}
 		}
 
 		synchronized (this)
 		{
-			if (loadGeneration != generation)
+			if (loadGeneration == generation)
 			{
-				// unloaded or reloaded while this load was running
-				loaded.values().forEach(GiveawaySelectorSoundPlayer::close);
-				return;
+				customSounds.clear();
+				customSounds.putAll(loaded);
 			}
-			closeAll();
-			customClips.putAll(loaded);
 		}
 	}
 
@@ -137,28 +126,7 @@ class GiveawaySelectorSoundPlayer
 	{
 		generation++;
 		cancelRepeats();
-		closeAll();
-	}
-
-	private void cancelRepeats()
-	{
-		pendingRepeats.forEach(future -> future.cancel(false));
-		pendingRepeats.clear();
-	}
-
-	private void closeAll()
-	{
-		customClips.values().forEach(GiveawaySelectorSoundPlayer::close);
-		customClips.clear();
-	}
-
-	private static void close(Clip[] copies)
-	{
-		for (Clip clip : copies)
-		{
-			clip.stop();
-			clip.close();
-		}
+		customSounds.clear();
 	}
 
 	synchronized void play(Sound sound, int volumePercent)
@@ -168,51 +136,65 @@ class GiveawaySelectorSoundPlayer
 			return;
 		}
 
-		final Clip[] copies = customClips.get(sound);
-		if (copies == null)
+		final byte[] custom = customSounds.get(sound);
+		if (custom != null)
 		{
-			final int gameVolume = Math.min(100, volumePercent) * MAX_GAME_VOLUME / 100;
-			final Runnable playOnce = () -> clientThread.invoke(() -> client.playSoundEffect(sound.gameSoundId, gameVolume));
-			playOnce.run();
+			// Opening an audio line can block briefly, so keep it off the client and Swing threads
+			final float gainDb = (float) (20.0 * Math.log10(Math.min(100, volumePercent) / 100.0));
+			executor.execute(() -> playCustom(sound, custom, gainDb, volumePercent));
+			return;
+		}
+
+		playGameSound(sound, volumePercent);
+	}
+
+	private void playGameSound(Sound sound, int volumePercent)
+	{
+		final int gameVolume = Math.min(100, volumePercent) * MAX_GAME_VOLUME / 100;
+		final Runnable playOnce = () -> clientThread.invoke(() -> client.playSoundEffect(sound.gameSoundId, gameVolume));
+		playOnce.run();
+
+		synchronized (this)
+		{
 			pendingRepeats.removeIf(Future::isDone);
 			for (int i = 1; i < sound.gameSoundRepeats; i++)
 			{
 				pendingRepeats.add(executor.schedule(playOnce, i * sound.repeatIntervalMs, TimeUnit.MILLISECONDS));
 			}
-			return;
 		}
-
-		final Clip clip = copies[nextCopy[sound.ordinal()]++ % copies.length];
-		if (clip.isActive())
-		{
-			// Only happens with a long custom tick sound, or when a prize sound is replayed
-			clip.stop();
-		}
-		clip.setFramePosition(0);
-		applyVolume(clip, volumePercent);
-		clip.start();
 	}
 
-	/** Stops a custom sound. Game sound effects are short and finish on their own. */
-	synchronized void stop(Sound sound)
+	private void playCustom(Sound sound, byte[] data, float gainDb, int volumePercent)
 	{
-		final Clip[] copies = customClips.get(sound);
-		if (copies != null)
+		try
 		{
-			for (Clip clip : copies)
+			audioPlayer.play(new ByteArrayInputStream(data), gainDb);
+		}
+		catch (Exception ex)
+		{
+			// Unplayable file: use the game sound from now on, and for this play
+			log.warn("Unable to play custom giveaway sound {}; using the game sound", sound.customFileName, ex);
+			synchronized (this)
 			{
-				clip.stop();
+				customSounds.remove(sound, data);
 			}
+			playGameSound(sound, volumePercent);
 		}
 	}
 
+	/**
+	 * Cancels game sound repeats that haven't played yet. Sounds that have already started play to
+	 * the end; the game sounds are short, and RuneLite's audio player can't stop a sound early.
+	 */
 	synchronized void stopAll()
 	{
 		cancelRepeats();
-		for (Sound sound : customClips.keySet())
-		{
-			stop(sound);
-		}
+	}
+
+	private void cancelRepeats()
+	{
+		pendingRepeats.forEach(future -> future.cancel(false));
+		pendingRepeats.clear();
 	}
 
 	private static byte[] readCustomSound(Sound sound)
@@ -244,60 +226,6 @@ class GiveawaySelectorSoundPlayer
 		}
 	}
 
-	/** Opens {@link Sound#copies} clips of the sound, or returns null if it can't be played. */
-	private static Clip[] openCopies(Sound sound, byte[] data)
-	{
-		if (data == null)
-		{
-			return null;
-		}
-
-		final Clip[] copies = new Clip[sound.copies];
-		int opened = 0;
-		try
-		{
-			for (; opened < copies.length; opened++)
-			{
-				copies[opened] = openClip(new ByteArrayInputStream(data));
-			}
-			return copies;
-		}
-		catch (Exception ex)
-		{
-			log.warn("Unable to load custom giveaway sound {}; using the game sound", sound.customFileName, ex);
-			for (int i = 0; i < opened; i++)
-			{
-				copies[i].close();
-			}
-			return null;
-		}
-	}
-
-	private static Clip openClip(InputStream in) throws Exception
-	{
-		try (AudioInputStream source = AudioSystem.getAudioInputStream(new BufferedInputStream(in));
-			AudioInputStream pcm = toPlayableFormat(source))
-		{
-			final Clip clip = AudioSystem.getClip();
-			clip.open(pcm);
-			return clip;
-		}
-	}
-
-	/** Converts WAVs such as 24-bit or floating point ones to 16-bit PCM, which every audio device accepts. */
-	private static AudioInputStream toPlayableFormat(AudioInputStream source)
-	{
-		final AudioFormat format = source.getFormat();
-		if (format.getEncoding() == AudioFormat.Encoding.PCM_SIGNED && format.getSampleSizeInBits() == 16)
-		{
-			return source;
-		}
-
-		final AudioFormat target = new AudioFormat(AudioFormat.Encoding.PCM_SIGNED, format.getSampleRate(), 16,
-			format.getChannels(), format.getChannels() * 2, format.getSampleRate(), false);
-		return AudioSystem.getAudioInputStream(target, source);
-	}
-
 	/** Creates the custom sounds folder with a short note explaining which file names are used. */
 	static void createCustomSoundDirectory()
 	{
@@ -313,7 +241,7 @@ class GiveawaySelectorSoundPlayer
 				{
 					text.append("  ").append(sound.customFileName).append('\n');
 				}
-				text.append("\nOnly WAV files work. Files over 10 MB are ignored.\n"
+				text.append("\nOnly WAV files work (16-bit PCM is the safest). Files over 10 MB are ignored.\n"
 					+ "To reload after changing files, turn \"Use custom sounds\" off and on again.\n");
 				Files.write(readme, text.toString().getBytes(StandardCharsets.UTF_8));
 			}
@@ -322,17 +250,5 @@ class GiveawaySelectorSoundPlayer
 		{
 			log.warn("Unable to create custom giveaway sound folder", ex);
 		}
-	}
-
-	private static void applyVolume(Clip clip, int volumePercent)
-	{
-		if (!clip.isControlSupported(FloatControl.Type.MASTER_GAIN))
-		{
-			return;
-		}
-
-		final FloatControl gain = (FloatControl) clip.getControl(FloatControl.Type.MASTER_GAIN);
-		final float db = (float) (20.0 * Math.log10(Math.min(100, volumePercent) / 100.0));
-		gain.setValue(Math.max(gain.getMinimum(), Math.min(gain.getMaximum(), db)));
 	}
 }

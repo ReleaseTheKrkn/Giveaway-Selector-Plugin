@@ -458,7 +458,6 @@ public class GiveawaySelectorPlugin extends Plugin
 
 	private void stopSpinTimer()
 	{
-		soundPlayer.stop(GiveawaySelectorSoundPlayer.Sound.SCROLLING);
 		if (spinTimer != null)
 		{
 			spinTimer.stop();
