@@ -4,7 +4,7 @@ A Runelite plugin for selecting prizes for giveaways from the player's bank.
 
 The plugin does not click, withdraw, trade, type, modify menus, or send gameplay
 actions. It only reads the bank item container and shows a visual selector, including
-a highlight around the highlighted/winning item.
+a highlight around the selected/winning item.
 
 ## ⚠ For free giveaways only ⚠ Just say neigh to gambling!
 
@@ -30,9 +30,8 @@ are responsible for how you use it.
 - Start a roll from the currently open bank.
 - Additional choices to "Redraw" (only when a winner genuinely can't claim, never
   for tips or payment) or "Clear" the menu.
-- Optional tradeable-only and minimum GE value filters.
+- Optional tradeable-only and minimum G.E. value filters.
 - Positioning options for the overlay.
-- Bank item square highlight while selecting and after landing on a winner.
 - Ability to accept winners and store them to the `winners.csv` for archival purposes.
 - Customizable sounds for varying prize values
   (put your own WAV files in `.runelite/giveaway-selector/sounds/`
@@ -64,7 +63,7 @@ game audio is bundled with it:
 | Moment | Sound effect ID |
 |---|---|
 | Scrolling tick | 2581 |
-| Really bad prize | 1031 (three times) |
+| Really bad prize | 1031 (x3) |
 | Bad prize | 2268 |
 | Prize | 2115 |
 | Rare prize | 6765 |
