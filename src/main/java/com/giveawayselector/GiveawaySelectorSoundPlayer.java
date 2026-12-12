@@ -41,30 +41,31 @@ class GiveawaySelectorSoundPlayer
 	{
 		// Ticks come every 70-95 ms. Restarting a single clip that often drops ticks (about 1 in 4 on
 		// Linux), so custom ticks rotate through several copies, each finished before it is used again.
-		SCROLLING("scrolling.wav", SoundEffectID.PICK, 1, 4),
-		// The quiz "wrong answer" sound three times in quick succession
-		REALLY_BAD_PRIZE("really_bad_prize.wav", SoundEffectID._100_QUESTION_WRONG, 3, 1),
-		BAD_PRIZE("bad_prize.wav", SoundEffectID.INTERFACE_WRONG, 1, 1),
-		PRIZE("prize.wav", SoundEffectID.COINS, 1, 1),
-		RARE_PRIZE("rare_prize.wav", SoundEffectID.SOTN_MUSPAH_UNIQUE_LOOT_02, 1, 1);
+		SCROLLING("scrolling.wav", SoundEffectID.PICK, 1, 0, 4),
+		// The quiz "wrong answer" sound (0.3 s long) three times, each finishing before the next,
+		// with a short pause in between
+		REALLY_BAD_PRIZE("really_bad_prize.wav", SoundEffectID._100_QUESTION_WRONG, 3, 450, 1),
+		BAD_PRIZE("bad_prize.wav", SoundEffectID.INTERFACE_WRONG, 1, 0, 1),
+		PRIZE("prize.wav", SoundEffectID.COINS, 1, 0, 1),
+		RARE_PRIZE("rare_prize.wav", SoundEffectID.SOTN_MUSPAH_UNIQUE_LOOT_02, 1, 0, 1);
 
 		private final String customFileName;
 		private final int gameSoundId;
 		/** How many times the game sound plays; custom sounds always play once. */
 		private final int gameSoundRepeats;
+		/** Time from the start of one repeat to the start of the next. */
+		private final long repeatIntervalMs;
 		private final int copies;
 
-		Sound(String customFileName, int gameSoundId, int gameSoundRepeats, int copies)
+		Sound(String customFileName, int gameSoundId, int gameSoundRepeats, long repeatIntervalMs, int copies)
 		{
 			this.customFileName = customFileName;
 			this.gameSoundId = gameSoundId;
 			this.gameSoundRepeats = gameSoundRepeats;
+			this.repeatIntervalMs = repeatIntervalMs;
 			this.copies = copies;
 		}
 	}
-
-	/** Gap between repeats of a game sound. */
-	private static final long REPEAT_GAP_MS = 150;
 
 	static final Path CUSTOM_SOUND_DIRECTORY = GiveawayHistory.DIRECTORY.resolve("sounds");
 	/** Clips are held fully in memory, so refuse very large custom files. */
@@ -176,7 +177,7 @@ class GiveawaySelectorSoundPlayer
 			pendingRepeats.removeIf(Future::isDone);
 			for (int i = 1; i < sound.gameSoundRepeats; i++)
 			{
-				pendingRepeats.add(executor.schedule(playOnce, i * REPEAT_GAP_MS, TimeUnit.MILLISECONDS));
+				pendingRepeats.add(executor.schedule(playOnce, i * sound.repeatIntervalMs, TimeUnit.MILLISECONDS));
 			}
 			return;
 		}
